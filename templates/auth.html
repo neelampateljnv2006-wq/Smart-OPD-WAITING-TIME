@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign Up &amp; Sign In — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <section class="auth-shell">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h1 style="font-size:1.45rem;">Smart OPD Secure Access</h1>
+                        <p style="font-size:0.88rem;color:var(--ink-600);margin-top:0.2rem;">
+                            Strict private access: Patients sign in with a doctor-issued Unique ID; Doctors manage OPD queues &amp; issue IDs.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="auth-tabs" role="tablist">
+                    <button type="button" class="auth-tab" data-mode="signup" id="tab-signup">Sign Up (Unique ID)</button>
+                    <button type="button" class="auth-tab" data-mode="patient" id="tab-patient">Patient Sign In</button>
+                    <button type="button" class="auth-tab" data-mode="doctor" id="tab-doctor">Doctor Sign In</button>
+                </div>
+
+                <!-- Patient Sign Up Form -->
+                <form id="form-signup" style="display:none;">
+                    <div class="alert alert-info mb-2" style="margin-top:0;">
+                        Enter the <strong>Unique ID</strong> given to you by your Smart OPD doctor (e.g., <code>OPD-UID-4001</code>) and create a personal password.
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="su-uid">Doctor-Issued Unique ID</label>
+                        <input type="text" id="su-uid" class="form-control" placeholder="e.g. OPD-UID-4001" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="su-name">Confirm / Preferred Full Name (optional)</label>
+                        <input type="text" id="su-name" class="form-control" placeholder="Leave blank to keep doctor-recorded name">
+                    </div>
+                    <div class="grid-2 mb-2">
+                        <div class="form-group">
+                            <label for="su-pass">Create Password (min 6 chars)</label>
+                            <input type="password" id="su-pass" class="form-control" minlength="6" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="su-confirm">Confirm Password</label>
+                            <input type="password" id="su-confirm" class="form-control" minlength="6" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Activate My OPD Account</button>
+                </form>
+
+                <!-- Patient Sign In Form -->
+                <form id="form-patient" style="display:none;">
+                    <div class="form-group mb-2">
+                        <label for="pi-uid">Patient Unique ID</label>
+                        <input type="text" id="pi-uid" class="form-control" placeholder="e.g. OPD-UID-4001" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="pi-pass">Password</label>
+                        <input type="password" id="pi-pass" class="form-control" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to My OPD Portal</button>
+                    <p style="font-size:0.84rem;color:var(--ink-500);margin-top:0.8rem;text-align:center;">
+                        First visit with a new Unique ID? <a href="#" onclick="switchAuthMode('signup');return false;"><strong>Activate your account here</strong></a>.
+                    </p>
+                </form>
+
+                <!-- Doctor Sign In Form -->
+                <form id="form-doctor" style="display:none;">
+                    <div class="alert alert-info mb-2" style="margin-top:0;">
+                        <strong>Clinical Staff Access:</strong> Sign in with your Doctor ID (e.g. <code>DOC-101</code> for Dr. Bose) to issue patient Unique IDs, manage OPD queues, and inspect hospital analytics.
+                        <div style="font-size:0.8rem;margin-top:0.3rem;">Staff verification passcode for seeded demo doctors: <code>Doctor@123</code></div>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="di-uid">Doctor ID</label>
+                        <input type="text" id="di-uid" class="form-control" placeholder="e.g. DOC-101" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="di-pass">Staff Password</label>
+                        <input type="password" id="di-pass" class="form-control" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Sign In as Doctor</button>
+                </form>
+
+                <div id="auth-feedback" class="mt-2" style="font-size:0.9rem;"></div>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/auth.js"></script>
+</body>
+</html>

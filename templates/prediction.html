@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Waiting Time Prediction — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>OPD Waiting Time Prediction</h1>
+                <p>Predict patient waiting duration and consultation start time using the trained MATLAB ML model.</p>
+            </div>
+            <span class="badge badge-teal">Engine: Strict MATLAB ML Execution</span>
+        </div>
+
+        <div class="grid-2" style="align-items:start;">
+            <section class="card">
+                <div class="card-header">
+                    <h2>Operational Input Parameters</h2>
+                    <span class="badge badge-info">9 Predictor Inputs</span>
+                </div>
+                <form id="prediction-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="pred-dept">Department</label>
+                            <select id="pred-dept" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-doctor">Doctor ID</label>
+                            <select id="pred-doctor" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-appt">Appointment Time</label>
+                            <input type="time" id="pred-appt" class="form-control" value="10:00" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-arrival">Arrival Time</label>
+                            <input type="time" id="pred-arrival" class="form-control" value="10:05" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-ahead">Patients Ahead in Queue</label>
+                            <input type="number" id="pred-ahead" class="form-control" min="0" max="100" value="3" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-doc-status">Doctor Status</label>
+                            <select id="pred-doc-status" class="form-control" required>
+                                <option value="Available">Available</option>
+                                <option value="Busy">Busy</option>
+                                <option value="On Break">On Break</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-doc-avail">Doctor Availability</label>
+                            <select id="pred-doc-avail" class="form-control" required>
+                                <option value="1">1 — Available / On Duty</option>
+                                <option value="0">0 — Unavailable / Delayed</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-emerg">Emergency Cases</label>
+                            <input type="number" id="pred-emerg" class="form-control" min="0" max="20" value="0" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="pred-consult">Expected Consultation Duration (min)</label>
+                            <input type="number" id="pred-consult" class="form-control" min="5" max="90" step="1" value="16" required>
+                        </div>
+                    </div>
+
+                    <div class="mt-3">
+                        <button type="submit" id="predict-btn" class="btn btn-primary" style="width:100%;padding:0.85rem;font-size:1rem;">
+                            Predict Waiting Time (MATLAB ML)
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="prediction-result">
+                <div class="card-header">
+                    <h2>Prediction Output</h2>
+                    <span id="pred-model-badge" class="badge badge-muted">Awaiting Input</span>
+                </div>
+
+                <div id="pred-output-area">
+                    <div style="color:var(--ink-500);font-size:0.95rem;padding:1.2rem 0;">
+                        Enter your appointment and arrival details and click <strong>Predict Waiting Time</strong> to generate a clinical wait estimate.
+                    </div>
+                </div>
+
+                <div class="alert alert-warning mt-2">
+                    <strong>Clinical Estimate Disclaimer:</strong> This waiting time prediction is an analytical estimate
+                    generated from historical OPD patterns and current queue indicators—it is <strong>not a guaranteed waiting time</strong>.
+                    Emergency triage, complex consultations, and sudden doctor reassignments can alter actual wait times.
+                </div>
+            </section>
+        </div>
+
+        {% if session.get('role') == 'doctor' %}
+        <section class="grid-2 mt-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Live Operational Context &amp; Queue Load</h2>
+                    <span class="badge badge-teal">Active: <span id="live-count-active">—</span> &middot; Discharged: <span id="live-count-discharged">—</span></span>
+                </div>
+                <div style="height:220px;position:relative;">
+                    <canvas id="live-dept-chart"></canvas>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h2>Recent Prediction Audit Log (SQLite: <span id="live-count-predictions">—</span>)</h2>
+                    <button type="button" id="refresh-pred-logs" class="btn btn-secondary btn-sm">Refresh</button>
+                </div>
+                <div class="table-wrap" style="max-height:240px;overflow-y:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Department</th>
+                                <th>Doctor</th>
+                                <th>Arrival</th>
+                                <th>Ahead</th>
+                                <th>Emerg</th>
+                                <th>Predicted Wait</th>
+                                <th>Est. Start</th>
+                                <th>Category</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pred-logs-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+        {% else %}
+        <section class="card mt-3">
+            <div class="card-header">
+                <h2>My Personal Wait Estimates</h2>
+                <button type="button" id="refresh-pred-logs" class="btn btn-secondary btn-sm">Refresh</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Department</th>
+                            <th>Doctor</th>
+                            <th>Arrival</th>
+                            <th>Ahead</th>
+                            <th>Emerg</th>
+                            <th>Predicted Wait</th>
+                            <th>Est. Start</th>
+                            <th>Category</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pred-logs-body"></tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/prediction.js"></script>
+</body>
+</html>

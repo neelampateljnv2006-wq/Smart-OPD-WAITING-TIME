@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart OPD Queue Management — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body class="queue-theme">
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="queue-header-bar">
+            <div>
+                <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+                    <h1>Smart Patient Queue Management</h1>
+                    <span class="live-indicator">
+                        <span class="live-pulse"></span>
+                        <span id="queue-clock">Live Sync</span>
+                    </span>
+                </div>
+                <p style="color:var(--ink-600);margin-top:0.25rem;">
+                    Priority-aware OPD queues, live doctor availability, delay alerts (&gt;60 min), and SQLite status control.
+                </p>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+                <span class="badge badge-moderate">Active Store: <strong id="live-count-active">—</strong></span>
+                <span class="badge badge-low">Discharged: <strong id="live-count-discharged">—</strong></span>
+                <a href="/api/export-opd?format=csv" class="btn btn-secondary btn-sm">Export CSV</a>
+                <a href="/api/export-opd?format=xlsx" class="btn btn-secondary btn-sm">Export Excel</a>
+                <button type="button" id="toggle-issue-uid-btn" class="btn btn-primary btn-sm">+ Issue Unique ID</button>
+                <button type="button" id="toggle-checkin-btn" class="btn btn-med-blue">+ Check-in Patient</button>
+                <label class="status-pill" style="cursor:pointer;">
+                    <input type="checkbox" id="auto-refresh-toggle" checked style="accent-color:#1d4ed8;">
+                    <span>Auto-refresh (10s)</span>
+                </label>
+                <button type="button" id="refresh-queue-btn" class="btn btn-secondary">Refresh Now</button>
+            </div>
+        </div>
+
+        <!-- KPI Strip -->
+        <section class="grid-4 mb-3">
+            <div class="kpi-card" style="border-top-color:#1d4ed8;">
+                <div class="kpi-label">Patients Waiting</div>
+                <div class="kpi-value" id="q-kpi-waiting">0</div>
+                <div class="kpi-sub">Active waiting queue</div>
+            </div>
+            <div class="kpi-card" style="border-top-color:#0284c7;">
+                <div class="kpi-label">In Consultation</div>
+                <div class="kpi-value" id="q-kpi-consulting">0</div>
+                <div class="kpi-sub">Currently with doctor</div>
+            </div>
+            <div class="kpi-card" style="border-top-color:#dc2626;">
+                <div class="kpi-label">Emergency / Critical-High</div>
+                <div class="kpi-value" id="q-kpi-emergency">0</div>
+                <div class="kpi-sub">Prioritized in queue</div>
+            </div>
+            <div class="kpi-card" style="border-top-color:#b91c1c;">
+                <div class="kpi-label">Delay Alerts (&gt;60m)</div>
+                <div class="kpi-value" id="q-kpi-delays">0</div>
+                <div class="kpi-sub">Receptionist attention needed</div>
+            </div>
+        </section>
+
+        <!-- Receptionist Delay Alert Notification Center -->
+        <section id="receptionist-delay-panel" class="delay-alert-panel" style="display:none;"></section>
+
+        <!-- Collapsible Doctor Unique ID Issuance Card -->
+        <section id="issue-uid-card" class="card mb-3" style="display:none;border-color:var(--teal-600);">
+            <div class="card-header">
+                <div>
+                    <h2>Issue Doctor-Verified Patient Unique ID</h2>
+                    <span style="font-size:0.84rem;color:var(--ink-600);">Creates an isolated patient Unique ID so the patient can sign up &amp; track only their own queue/visit details.</span>
+                </div>
+                <button type="button" id="close-issue-uid-btn" class="btn btn-secondary btn-sm">Close</button>
+            </div>
+            <form id="issue-uid-form" class="mb-2">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="iu-name">Patient Full Name</label>
+                        <input type="text" id="iu-name" class="form-control" placeholder="e.g. Aarav Verma" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="iu-custom-uid">Custom Unique ID (optional)</label>
+                        <input type="text" id="iu-custom-uid" class="form-control" placeholder="Auto e.g. OPD-UID-4001">
+                    </div>
+                    <div class="form-group">
+                        <label for="iu-dept">Department</label>
+                        <select id="iu-dept" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="iu-doctor">Issuing / Consulting Doctor</label>
+                        <select id="iu-doctor" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="iu-priority">Priority Level</label>
+                        <select id="iu-priority" class="form-control">
+                            <option value="Normal">Normal (Green)</option>
+                            <option value="Moderate">Moderate (Yellow)</option>
+                            <option value="High">High (Orange)</option>
+                            <option value="Critical">Critical (Red)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="iu-notes">Visit / Checkup Note (optional)</label>
+                        <input type="text" id="iu-notes" class="form-control" placeholder="e.g. ECG + Cardiology Follow-up">
+                    </div>
+                </div>
+                <div class="mt-2 flex-between" style="flex-wrap:wrap;gap:0.75rem;">
+                    <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.88rem;color:var(--ink-700);">
+                        <input type="checkbox" id="iu-checkin-now" checked style="accent-color:var(--teal-700);">
+                        <span>Also check patient in immediately to active OPD queue</span>
+                    </label>
+                    <button type="submit" class="btn btn-primary">Generate &amp; Issue Unique ID</button>
+                </div>
+            </form>
+            <div id="iu-feedback" class="mb-2" style="font-size:0.9rem;"></div>
+            <div class="table-wrap" style="max-height:190px;overflow-y:auto;">
+                <table>
+                    <thead>
+                        <tr><th>Unique ID</th><th>Patient Name</th><th>Department</th><th>Doctor</th><th>Account Status</th><th>Latest Token</th></tr>
+                    </thead>
+                    <tbody id="issued-ids-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Collapsible Direct Queue Check-in Form -->
+        <section id="queue-checkin-card" class="card mb-3" style="display:none;border-color:#bfdbfe;">
+            <div class="card-header">
+                <h2>Add / Check-in Patient to OPD Queue</h2>
+                <button type="button" id="close-checkin-btn" class="btn btn-secondary btn-sm">Close</button>
+            </div>
+            <form id="queue-checkin-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="qc-pid">Patient ID (optional for new)</label>
+                        <input type="text" id="qc-pid" class="form-control" placeholder="Leave blank or e.g. P1000">
+                    </div>
+                    <div class="form-group">
+                        <label for="qc-name">Patient Name</label>
+                        <input type="text" id="qc-name" class="form-control" placeholder="e.g. Rohan Deshmukh" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="qc-dept">Department</label>
+                        <select id="qc-dept" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="qc-doctor">Assigned Doctor</label>
+                        <select id="qc-doctor" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="qc-priority">Clinical Priority Level</label>
+                        <select id="qc-priority" class="form-control">
+                            <option value="Normal">Normal (Green)</option>
+                            <option value="Moderate">Moderate (Yellow)</option>
+                            <option value="High">High (Orange)</option>
+                            <option value="Critical">Critical (Red)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="qc-emerg">Emergency Triage</label>
+                        <select id="qc-emerg" class="form-control">
+                            <option value="0">Routine Appointment</option>
+                            <option value="1">Emergency (Priority Queue)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="qc-appt">Appointment Time</label>
+                        <input type="time" id="qc-appt" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="qc-arr">Arrival Time</label>
+                        <input type="time" id="qc-arr" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mt-2 flex-between">
+                    <button type="submit" class="btn btn-med-blue">Add to Queue</button>
+                    <div id="qc-feedback" style="font-size:0.9rem;"></div>
+                </div>
+            </form>
+        </section>
+
+        <!-- Department-wise Queue Tabs -->
+        <section>
+            <div class="dept-tabs" id="dept-tabs"></div>
+        </section>
+
+        <!-- Search & Filter Bar -->
+        <section class="card mb-3">
+            <div class="form-grid" style="align-items:end;">
+                <div class="form-group">
+                    <label for="queue-search">Search Patient Name, Token, or ID</label>
+                    <input type="text" id="queue-search" class="form-control" placeholder="e.g. OPD-CARD-001, Meera, Q-SIM-02">
+                </div>
+                <div class="form-group">
+                    <label for="queue-dept-filter">Department Filter</label>
+                    <select id="queue-dept-filter" class="form-control">
+                        <option value="">All Departments</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="queue-priority-filter">Priority Filter</label>
+                    <select id="queue-priority-filter" class="form-control">
+                        <option value="">All Priorities</option>
+                        <option value="Critical">Critical (Red)</option>
+                        <option value="High">High (Orange)</option>
+                        <option value="Moderate">Moderate (Yellow)</option>
+                        <option value="Normal">Normal (Green)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="queue-status-filter">Queue Status</label>
+                    <select id="queue-status-filter" class="form-control">
+                        <option value="active">Active (Waiting + In Consultation)</option>
+                        <option value="Waiting">Waiting Only</option>
+                        <option value="In Consultation">In Consultation Only</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Cancelled">Cancelled</option>
+                        <option value="All">All Statuses</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- Live Doctor Availability Panel -->
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Live Doctor Availability &amp; Current Consultations</h2>
+                <span class="badge badge-info">Changing doctor status recalculates queue automatically</span>
+            </div>
+            <div class="doctor-avail-grid" id="doctor-avail-grid">Loading doctors...</div>
+        </section>
+
+        <!-- Live Queue Telemetry Charts (Chart.js fed by /api/live-status) -->
+        <section class="grid-2 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Live Department Load &amp; Active Queue</h2>
+                    <span class="badge badge-teal">Updates on Check-In / Discharge</span>
+                </div>
+                <div style="height:210px;position:relative;"><canvas id="live-dept-chart"></canvas></div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h2>Active vs Discharged Split</h2>
+                    <span class="badge badge-info">SQLite Persistent State</span>
+                </div>
+                <div style="height:210px;position:relative;"><canvas id="live-status-chart"></canvas></div>
+            </div>
+        </section>
+
+        <!-- Smart Queue Table -->
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h2>Patient Queue Board</h2>
+                    <span style="font-size:0.82rem;color:var(--ink-500);">
+                        Priority Order: Emergency / Critical &rarr; High &rarr; Moderate &rarr; Normal.
+                        <strong>Estimated Wait</strong> (predicted) is shown separately from <strong>Actual Wait</strong> (elapsed).
+                    </span>
+                </div>
+                <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                    <span class="badge prio-critical">Critical</span>
+                    <span class="badge prio-high">High</span>
+                    <span class="badge prio-moderate">Moderate</span>
+                    <span class="badge prio-normal">Normal</span>
+                </div>
+            </div>
+
+            <div class="alert alert-info mb-2" style="margin-top:0;">
+                <strong>Provenance Note:</strong> Demo records tagged <span class="badge badge-moderate">Simulated Queue</span>
+                are labeled synthetic placeholders; checked-in patients appear as <span class="badge badge-teal">Live Entry</span>.
+                Long wait (&gt;60 min) triggers a <strong>Delay Alert</strong> without changing clinical priority.
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Token No.</th>
+                            <th>Patient Name &amp; ID</th>
+                            <th>Department</th>
+                            <th>Priority</th>
+                            <th>Assigned Doctor</th>
+                            <th>Arrival Time</th>
+                            <th>Actual Wait</th>
+                            <th>Ahead</th>
+                            <th>Estimated Wait</th>
+                            <th>Status &amp; Delay Alert</th>
+                            <th>Queue Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="queue-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/queue.js"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<header class="topbar">
+    <div class="topbar-inner">
+        <a href="/index.html" class="brand">
+            <span class="brand-mark" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12h4l3-8 4 16 3-8h4"/>
+                </svg>
+            </span>
+            <span>
+                Smart OPD
+                <span class="brand-sub">Hospital Outpatient Queue &amp; Care Center</span>
+            </span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary navigation">
+            <a href="/index.html">Home</a>
+            {% if session.get('role') == 'doctor' %}
+                <a href="/dashboard.html">Dashboard</a>
+                <a href="/patients.html">Patients</a>
+                <a href="/queue.html">Queue &amp; Issue ID</a>
+                <a href="/prediction.html">Prediction</a>
+                <a href="/doctors.html">Doctors</a>
+                <a href="/analytics.html">Analytics</a>
+            {% elif session.get('role') == 'patient' %}
+                <a href="/patient-portal.html">My OPD Portal</a>
+                <a href="/prediction.html">Wait Estimator</a>
+                <a href="/index.html#checkups-catalog">Checkups</a>
+            {% else %}
+                <a href="/index.html#how-it-works">How It Works</a>
+                <a href="/index.html#checkups-catalog">Checkups &amp; Treatments</a>
+                <a href="/auth.html?mode=patient">Patient Sign In</a>
+            {% endif %}
+        </nav>
+
+        <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+            {% if session.get('role') == 'doctor' %}
+                <div id="matlab-status-pill" class="status-pill" title="Predictive Model Status">
+                    <span class="status-dot"></span>
+                    <span class="status-text">Checking Model...</span>
+                </div>
+                <span class="badge badge-teal">{{ session.get('display_name') }} ({{ session.get('doctor_id') }})</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="signOutUser()">Sign Out</button>
+            {% elif session.get('role') == 'patient' %}
+                <span class="badge badge-teal">ID: {{ session.get('unique_id') }}</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="signOutUser()">Sign Out</button>
+            {% else %}
+                <a href="/auth.html?mode=signup" class="btn btn-secondary btn-sm">Sign Up</a>
+                <a href="/auth.html?mode=doctor" class="btn btn-primary btn-sm">Doctor Sign In</a>
+            {% endif %}
+        </div>
+    </div>
+</header>

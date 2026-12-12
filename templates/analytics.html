@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analytics &amp; MATLAB Reports — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>OPD Analytics &amp; MATLAB ML Reports</h1>
+                <p>Live operational Chart.js telemetry, dataset quality audit, chronological ML evaluation, and MATLAB-generated visualizations.</p>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+                <a href="/api/export-opd?format=csv" class="btn btn-secondary">Export CSV</a>
+                <a href="/api/export-opd?format=xlsx" class="btn btn-secondary">Export Excel (.xlsx)</a>
+                <button type="button" id="run-matlab-btn" class="btn btn-primary">Run MATLAB Pipeline</button>
+            </div>
+        </div>
+
+        <div id="matlab-banner" class="mb-3"></div>
+
+        <!-- Live Operational Strip & Charts (Chart.js fed by /api/live-status) -->
+        <section class="card mb-3">
+            <div class="card-header">
+                <div>
+                    <h2>Live OPD Operational Telemetry (Real-Time SQLite Store)</h2>
+                    <span style="font-size:0.84rem;color:var(--ink-500);">Updates automatically whenever a patient checks in, is discharged, or runs a prediction.</span>
+                </div>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+                    <span class="badge badge-moderate">Active: <strong id="live-count-active">—</strong></span>
+                    <span class="badge badge-low">Discharged: <strong id="live-count-discharged">—</strong></span>
+                    <span class="badge badge-info">Total: <strong id="live-count-total">—</strong></span>
+                    <span style="font-size:0.78rem;color:var(--ink-500);">Updated: <span id="live-updated-at">—</span></span>
+                </div>
+            </div>
+            <div class="grid-2" style="margin-top:0.75rem;">
+                <div>
+                    <h3 style="font-size:0.92rem;margin-bottom:0.4rem;">Department Load &amp; Active Queue</h3>
+                    <div style="height:250px;position:relative;"><canvas id="live-dept-chart"></canvas></div>
+                </div>
+                <div>
+                    <h3 style="font-size:0.92rem;margin-bottom:0.4rem;">Patient Arrivals &amp; Mean Wait by Hour</h3>
+                    <div style="height:250px;position:relative;"><canvas id="live-hourly-chart"></canvas></div>
+                </div>
+                <div>
+                    <h3 style="font-size:0.92rem;margin-bottom:0.4rem;">Registration Type &amp; Peak vs Off-Peak Wait</h3>
+                    <div style="height:240px;position:relative;"><canvas id="live-reg-peak-chart"></canvas></div>
+                </div>
+                <div>
+                    <h3 style="font-size:0.92rem;margin-bottom:0.4rem;">Active vs Discharged Patient Breakdown</h3>
+                    <div style="height:240px;position:relative;"><canvas id="live-status-chart"></canvas></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="grid-2 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Dataset Audit &amp; Column Provenance</h2>
+                    <span class="badge badge-info" id="audit-records-badge">—</span>
+                </div>
+                <div id="dataset-audit-body">Loading audit summary...</div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>MATLAB Machine Learning Model Performance</h2>
+                    <span class="badge badge-teal" id="best-model-badge">Pending MATLAB</span>
+                </div>
+                <div id="ml-metrics-body">Loading MATLAB model metrics...</div>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Department Operational Breakdown (SQLite Verified)</h2>
+                <span class="badge badge-info">All 2,549 Real Records</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Department</th>
+                            <th>Patients</th>
+                            <th>Avg Total Wait</th>
+                            <th>Avg Reg Delay</th>
+                            <th>Avg Doctor Wait</th>
+                            <th>Avg Consultation</th>
+                            <th>Delay Alerts (60+m)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="analytics-dept-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section>
+            <div class="page-header">
+                <div>
+                    <h2>MATLAB-Generated Visualizations</h2>
+                    <p>Pre-generated high-resolution MATLAB figures from <code>static/charts/</code> (click Reload MATLAB Outputs after batch updates in MATLAB Online).</p>
+                </div>
+            </div>
+            <div class="grid-2" id="charts-gallery"></div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/analytics.js"></script>
+</body>
+</html>

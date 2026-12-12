@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Admin Operational Dashboard</h1>
+                <p>Live outpatient metrics, department workload, daily arrival volume, and recent SQLite records.</p>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+                <a href="patients.html" class="btn btn-primary">+ Register Patient</a>
+                <a href="prediction.html" class="btn btn-secondary">Predict Wait Time</a>
+                <a href="queue.html" class="btn btn-secondary">Live Queue</a>
+            </div>
+        </div>
+
+        <section class="grid-6 mb-3" id="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-label">Total OPD Patients</div>
+                <div class="kpi-value" id="kpi-total-patients">—</div>
+                <div class="kpi-sub">Stored in SQLite</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Average Waiting Time</div>
+                <div class="kpi-value" id="kpi-avg-wait">—</div>
+                <div class="kpi-sub">Check-in to doctor entry</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Total Doctors</div>
+                <div class="kpi-value" id="kpi-total-doctors">—</div>
+                <div class="kpi-sub">Across all departments</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Available Doctors</div>
+                <div class="kpi-value" id="kpi-avail-doctors">—</div>
+                <div class="kpi-sub">Active / on-duty now</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Total Departments</div>
+                <div class="kpi-value" id="kpi-total-depts">—</div>
+                <div class="kpi-sub">Clinical specialties</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Avg Consultation</div>
+                <div class="kpi-value" id="kpi-avg-consult">—</div>
+                <div class="kpi-sub">Doctor service duration</div>
+            </div>
+        </section>
+
+        <section class="grid-2 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Department-Wise Patient Load &amp; Avg Wait</h2>
+                    <span class="badge badge-teal">SQLite Live</span>
+                </div>
+                <div id="dept-load-bars">Loading department metrics...</div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>Waiting-Time Breakdown &amp; Quick Navigation</h2>
+                    <span class="badge badge-info">OPD Statistics</span>
+                </div>
+                <div id="wait-bucket-summary" class="mb-2">Loading wait buckets...</div>
+                <div class="card-header" style="margin-top:1.25rem;">
+                    <h3>Recent Daily Arrivals</h3>
+                </div>
+                <div class="table-wrap" style="max-height:240px;overflow-y:auto;">
+                    <table>
+                        <thead>
+                            <tr><th>Date</th><th>Arrivals</th><th>Avg Wait</th></tr>
+                        </thead>
+                        <tbody id="daily-arrivals-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <section class="grid-2 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Live OPD Load Chart (Active vs Total)</h2>
+                    <span class="badge badge-teal">Active: <span id="live-count-active">—</span> &middot; Discharged: <span id="live-count-discharged">—</span></span>
+                </div>
+                <div style="height:240px;position:relative;">
+                    <canvas id="live-dept-chart"></canvas>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h2>Live Arrivals &amp; Mean Wait by Hour</h2>
+                    <a href="/api/export-opd?format=xlsx" class="btn btn-secondary btn-sm">Export OPD (.xlsx)</a>
+                </div>
+                <div style="height:240px;position:relative;">
+                    <canvas id="live-hourly-chart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>Recent OPD Records</h2>
+                <a href="patients.html" class="btn btn-secondary btn-sm">View All Patients</a>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Patient ID</th>
+                            <th>Visit Date</th>
+                            <th>Department</th>
+                            <th>Doctor</th>
+                            <th>Channel</th>
+                            <th>Check-in</th>
+                            <th>Total Wait</th>
+                            <th>Consult</th>
+                            <th>Flag</th>
+                            <th>Source</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recent-records-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

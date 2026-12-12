@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart OPD Medical Center — Outpatient Care &amp; Checkups</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <!-- Hospital Showcase Hero -->
+        <section class="hero">
+            <div>
+                <span class="hero-badge">Smart OPD Medical Center &bull; Digital Outpatient Care</span>
+                <h1>Calm, Coordinated Outpatient Visits Without Desk Bottlenecks</h1>
+                <p>
+                    From doctor-issued Unique ID check-in to live consultation queue visibility and predictive wait-time guidance,
+                    Smart OPD replaces manual paper registers with seamless outpatient coordination across 8 clinical departments.
+                </p>
+                <div class="hero-actions">
+                    {% if session.get('role') == 'patient' %}
+                        <a href="/patient-portal.html" class="btn btn-light">Open My OPD Portal</a>
+                        <a href="/prediction.html" class="btn btn-outline-light">Estimate My Wait Time</a>
+                    {% elif session.get('role') == 'doctor' %}
+                        <a href="/queue.html" class="btn btn-light">Open Doctor Queue &amp; Issue ID</a>
+                        <a href="/dashboard.html" class="btn btn-outline-light">Hospital Dashboard</a>
+                    {% else %}
+                        <a href="/auth.html?mode=signup" class="btn btn-light">Patient Sign Up (Unique ID)</a>
+                        <a href="/auth.html?mode=patient" class="btn btn-outline-light">Patient Sign In</a>
+                        <a href="/auth.html?mode=doctor" class="btn btn-outline-light">Doctor Sign In</a>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="hero-visual">
+                <img
+                    id="hero-hospital-img"
+                    src="/static/images/hospital_hero.jpg"
+                    alt="Smart OPD Medical Center Outpatient Reception Wing"
+                    onerror="this.style.display='none'; document.getElementById('hero-img-fallback').classList.add('active');"
+                >
+                <div id="hero-img-fallback" class="hero-fallback">
+                    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 6v12M6 12h12"/><rect x="3" y="3" width="18" height="18" rx="4"/>
+                    </svg>
+                    <strong style="font-size:1.15rem;">Smart OPD Outpatient Wing</strong>
+                    <span style="font-size:0.86rem;opacity:0.9;">8 Clinical Specialties &bull; Real-Time Queue Guidance</span>
+                </div>
+                <div class="hero-metrics-strip">
+                    <div class="hero-metric-item"><strong id="pub-visits">—</strong><span>Visits Served</span></div>
+                    <div class="hero-metric-item"><strong id="pub-wait">—</strong><span>Avg Wait Time</span></div>
+                    <div class="hero-metric-item"><strong id="pub-doctors">—</strong><span>Doctors On Duty</span></div>
+                    <div class="hero-metric-item"><strong id="pub-depts">—</strong><span>Departments</span></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Hospital Overview & Paperless Workflow -->
+        <section id="how-it-works" class="mb-3">
+            <div class="page-header">
+                <div>
+                    <h2>How Smart OPD Reduces Manual Outpatient Work</h2>
+                    <p>Built for patients and clinical teams to keep check-ins effortless and waiting rooms transparent.</p>
+                </div>
+                <a href="/auth.html?mode=signup" class="btn btn-primary">Activate Your Unique ID &rarr;</a>
+            </div>
+            <div class="grid-4">
+                <article class="card">
+                    <span class="badge badge-teal">Step 1</span>
+                    <h3 class="mt-1">Doctor-Issued Unique ID</h3>
+                    <p class="mt-1" style="color:var(--ink-600);font-size:0.9rem;">
+                        Your consulting doctor or triage desk issues a private Unique ID linked only to your chart and assigned department.
+                    </p>
+                </article>
+                <article class="card">
+                    <span class="badge badge-info">Step 2</span>
+                    <h3 class="mt-1">Private Sign Up &amp; Portal</h3>
+                    <p class="mt-1" style="color:var(--ink-600);font-size:0.9rem;">
+                        Register a password once using your Unique ID to view your personal queue token, doctor availability, and visit history.
+                    </p>
+                </article>
+                <article class="card">
+                    <span class="badge badge-low">Step 3</span>
+                    <h3 class="mt-1">Predictive Wait Visibility</h3>
+                    <p class="mt-1" style="color:var(--ink-600);font-size:0.9rem;">
+                        Trained outpatient waiting models estimate your consultation start window using current queue depth and doctor schedule.
+                    </p>
+                </article>
+                <article class="card">
+                    <span class="badge badge-moderate">Step 4</span>
+                    <h3 class="mt-1">Rapid Queue &amp; Discharge</h3>
+                    <p class="mt-1" style="color:var(--ink-600);font-size:0.9rem;">
+                        Doctors update active consultations and record discharge times in one click—automatically advancing the next patient.
+                    </p>
+                </article>
+            </div>
+        </section>
+
+        <!-- Checkups & Treatments Catalog Grouped by Department -->
+        <section id="checkups-catalog" class="mb-3">
+            <div class="page-header">
+                <div>
+                    <h2>Hospital Checkups &amp; Outpatient Treatments</h2>
+                    <p>Explore preventive checkups and specialist consultations available across every hospital department.</p>
+                </div>
+                <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+                    <select id="catalog-dept-filter" class="form-control" aria-label="Filter checkups by department">
+                        <option value="">All 8 Departments</option>
+                    </select>
+                </div>
+            </div>
+            <div class="catalog-grid" id="catalog-grid">
+                <div class="card">Loading hospital checkups &amp; treatments directory...</div>
+            </div>
+        </section>
+
+        <!-- Access Callout -->
+        <section class="card">
+            <div class="flex-between" style="flex-wrap:wrap;gap:1rem;">
+                <div>
+                    <h2>Ready to Check Your Appointment Status?</h2>
+                    <p style="color:var(--ink-600);font-size:0.92rem;margin-top:0.25rem;">
+                        Patients sign in exclusively with their private doctor-issued Unique ID. Clinical staff sign in via the Doctor Portal.
+                    </p>
+                </div>
+                <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+                    <a href="/auth.html?mode=signup" class="btn btn-primary">Sign Up with Unique ID</a>
+                    <a href="/auth.html?mode=patient" class="btn btn-secondary">Patient Sign In</a>
+                    <a href="/auth.html?mode=doctor" class="btn btn-secondary">Doctor Sign In</a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script>
+        let fullCatalog = [];
+        let deptAvailability = {};
+
+        document.addEventListener("DOMContentLoaded", async () => {
+            try {
+                const data = await apiGet("/api/public/catalog");
+                const s = data.summary || {};
+                document.getElementById("pub-visits").textContent = (s.total_visits_served || 0).toLocaleString();
+                document.getElementById("pub-wait").textContent = `${s.avg_waiting_time || 0} min`;
+                document.getElementById("pub-doctors").textContent = `${s.available_doctors || 0} / ${s.total_doctors || 0}`;
+                document.getElementById("pub-depts").textContent = s.total_departments || 8;
+
+                (data.departments || []).forEach((d) => {
+                    deptAvailability[d.name] = d;
+                });
+
+                fullCatalog = data.catalog || [];
+                const filter = document.getElementById("catalog-dept-filter");
+                fullCatalog.forEach((group) => {
+                    filter.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(group.department)}">${escapeHtml(group.department)}</option>`);
+                });
+                filter.addEventListener("change", () => renderCatalog(filter.value));
+                renderCatalog("");
+            } catch (err) {
+                console.error(err);
+                document.getElementById("catalog-grid").innerHTML = `<div class="alert alert-warning">Unable to load department directory at this moment.</div>`;
+            }
+        });
+
+        function renderCatalog(deptFilter) {
+            const grid = document.getElementById("catalog-grid");
+            const groups = deptFilter ? fullCatalog.filter((g) => g.department === deptFilter) : fullCatalog;
+            if (!groups.length) {
+                grid.innerHTML = `<div class="card">No treatments matched the selected department.</div>`;
+                return;
+            }
+            grid.innerHTML = groups.map((g) => {
+                const info = deptAvailability[g.department] || {};
+                const availDocs = Number(info.available_doctor_count || 0);
+                const totalDocs = Number(info.doctor_count || 0);
+                return `
+                    <article class="catalog-dept-card">
+                        <div class="flex-between" style="align-items:flex-start;">
+                            <div>
+                                <div style="font-size:0.75rem;font-weight:700;color:var(--teal-700);text-transform:uppercase;letter-spacing:0.04em;">
+                                    ${escapeHtml(g.floor)} &middot; ${escapeHtml(g.code)}
+                                </div>
+                                <h3 style="margin-top:0.15rem;">${escapeHtml(g.department)}</h3>
+                            </div>
+                            <span class="badge ${availDocs > 0 ? "badge-low" : "badge-moderate"}">
+                                ${availDocs}/${totalDocs} Doctors On Duty
+                            </span>
+                        </div>
+                        <p style="font-size:0.86rem;color:var(--ink-600);">${escapeHtml(g.tagline)}</p>
+                        <div class="checkup-list">
+                            ${(g.checkups || []).map((c) => `
+                                <div class="checkup-item">
+                                    <div class="checkup-item-top">
+                                        <span>${escapeHtml(c.name)}</span>
+                                        <span class="badge badge-info">${escapeHtml(c.duration)}</span>
+                                    </div>
+                                    <div class="checkup-item-notes">${escapeHtml(c.notes)}</div>
+                                </div>
+                            `).join("")}
+                        </div>
+                    </article>
+                `;
+            }).join("");
+        }
+    </script>
+</body>
+</html>
