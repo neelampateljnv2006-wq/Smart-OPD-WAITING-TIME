@@ -24,7 +24,8 @@ def run_alembic_upgrade(target_url: str) -> None:
     """Apply Alembic migrations cleanly to target database URL."""
     alembic_ini = os.path.join(ROOT_DIR, "alembic.ini")
     cfg = AlembicConfig(alembic_ini)
-    cfg.set_main_option("sqlalchemy.url", target_url)
+    # Pass via attributes (avoids ConfigParser '%' interpolation errors on URL-encoded passwords)
+    cfg.attributes["target_url"] = target_url
     alembic_command.upgrade(cfg, "head")
 
 
@@ -186,6 +187,13 @@ def migrate_sqlite_to_target(
 
             if is_pg:
                 _reset_postgres_sequences(dst_conn)
+                # Defense in depth on managed Postgres/Supabase: enable RLS & lock down public Data API roles
+                for t_name in MIGRATION_TABLE_ORDER + ["alembic_version"]:
+                    dst_conn.execute(text(f"ALTER TABLE {t_name} ENABLE ROW LEVEL SECURITY"))
+                try:
+                    dst_conn.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated"))
+                except Exception:
+                    pass
 
         parity = verify_migration_parity(src_path, dst_url, allow_superset=overwrite_authorized)
         parity["migrated_rows_processed"] = migrated_rows

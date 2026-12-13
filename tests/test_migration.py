@@ -225,7 +225,18 @@ class DatabaseMigrationTestCase(unittest.TestCase):
         pg_url = os.environ["TEST_POSTGRES_URL"]
         res = migrate_sqlite_to_target(sqlite_path=self.source_db, target_url=pg_url, overwrite_authorized=True)
         self.assertTrue(res["passed"], f"PostgreSQL parity failed: {res}")
-        self.assertEqual(verify_migration_parity(self.source_db, pg_url, allow_superset=True)["passed"], True)
+        self.assertTrue(verify_migration_parity(self.source_db, pg_url, allow_superset=True)["passed"])
+
+        # Simultaneous 8-thread pooled reads & sequence verification against live Supabase Postgres
+        def _pg_worker(_idx: int):
+            with transaction_scope(pg_url) as conn:
+                p_cnt = conn.execute("SELECT COUNT(*) AS c FROM patients").fetchone()["c"]
+                v_cnt = conn.execute("SELECT COUNT(*) AS c FROM opd_visits").fetchone()["c"]
+            return (p_cnt, v_cnt)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            res_list = list(pool.map(_pg_worker, range(8)))
+        self.assertTrue(all(p >= 2549 and v >= 2549 for p, v in res_list))
 
 
 if __name__ == "__main__":

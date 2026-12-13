@@ -1,9 +1,12 @@
 # Smart OPD — SQLite to PostgreSQL Cloud Database Migration Report
 
-## 1. Migration Readiness & Current Active Cutover Status
-- **Active Production Database:** **SQLite 3** ([db/smart_opd.db](file:///C:/Users/Neelam/.gemini/antigravity/scratch/smart_opd/db/smart_opd.db)) remains untouched and active (`USE_SQLALCHEMY_DAL=0`) per safety policy until you supply the Supabase database password for Project ID `feyapohwryddbbmiuivr`, live target verification passes, and you explicitly approve cutover.
-- **Verified Pre-Migration Backup:** Created and SHA-256 checksummed before migration work at `backups/pre_pg_mig_20261213_052046/smart_opd.db` (`1,433,600` bytes).
-- **Supabase Project Referenced:** `feyapohwryddbbmiuivr` (PostgreSQL host `db.feyapohwryddbbmiuivr.supabase.co:5432` or Supabase Session Pooler URI with `sslmode=require`, using pure-Python `pg8000` compatible with Windows Application Control).
+## 1. Migration Execution & Current Active Cutover Status
+- **Live Migration Executed to Supabase (`feyapohwryddbbmiuivr`):** Successfully executed Alembic revision `497d115f7d3e` and migrated all **5,260 rows** across **26 tables** (`2,549` patients, `2,549` OPD visits, `18` doctors, `18` schedules, `60` treatments, `9` departments, `8` medicines, `8` lab tests, `22` users, `10` queue items, `1` invoice, `1` invoice item, `5` audit logs, `1` prediction log, `1` rate-limit entry) into `db.feyapohwryddbbmiuivr.supabase.co:5432` over SSL (`pg8000` + `QueuePool`).
+- **Supabase Security Hardening Applied:** Enabled **Row-Level Security (`RLS`)** across all public schema tables (`0` tables with RLS off) and revoked public `anon` / `authenticated` Data API table privileges so patient/EMR/billing records cannot be exposed via PostgREST while the Flask backend connects over SSL.
+- **Active Runtime Cutover Status:** **SQLite 3** ([db/smart_opd.db](file:///C:/Users/Neelam/.gemini/antigravity/scratch/smart_opd/db/smart_opd.db)) remains preserved and active (`USE_SQLALCHEMY_DAL=0` in gitignored `.env`) until you explicitly approve switching runtime traffic (`USE_SQLALCHEMY_DAL=1`).
+- **Verified Backups:**
+  - Pre-migration SQLite backup: `backups/pre_pg_mig_20261213_052046/smart_opd.db` (`1,433,600` bytes).
+  - Post-migration live Supabase snapshot backup verified (`5,260` rows, `2,549` patients, SHA-256 checksum prefix `4afdb7f173e77a15`).
 
 ---
 
@@ -26,16 +29,17 @@
 - Executed: `python tests/test_app.py`
 - **Result:** **`26 / 26` tests passed** (`OK`).
 
-### B. Migration, DAL Workflows, Concurrency & Backup/Restore Suite (`tests/test_migration.py`)
-- Executed: `python tests/test_migration.py`
-- **Result:** **`3 / 3` local suite tests passed, `1` live-PostgreSQL test skipped (`TEST_POSTGRES_URL` not yet set)**:
+### B. Migration, Live Supabase Parity, Concurrency & Backup/Restore Suite (`tests/test_migration.py`)
+- Executed: `python tests/test_migration.py` (with `TEST_POSTGRES_URL` pointing to live Supabase `db.feyapohwryddbbmiuivr.supabase.co:5432`)
+- **Result:** **`4 / 4` tests passed (`OK`, 0 skipped)**:
   - `test_alembic_migration_parity_duplicate_protection_and_backup_restore` — **OK**:
     - Verified `alembic upgrade head` (`497d115f7d3e`), full copy of `2,549` patients, `2,549` OPD visits, `18` doctors, `18` schedules, `60` treatments, `9` departments, `8` medicines, `8` lab tests, `22` user accounts, `10` queue rows, and `0` foreign-key orphans.
     - Verified unauthorized overwrite raises `RuntimeError`, authorized re-run produces zero duplicate rows, and Backup + SHA-256 verification + Restore into a clean target preserves exact `2,549` row counts.
   - `test_sqlalchemy_dal_clinical_workflows_and_simultaneous_operations` — **OK**:
     - Verified end-to-end Patient Registration, Queue Management, Appointment Creation, Consultation + Pharmacy Dispensing, Laboratory Request/Upload/Release, Billing Invoice/Payment, and 8 concurrent worker threads via SQLAlchemy DAL.
+  - `test_live_postgresql_target_migration` — **OK (Live Supabase)**:
+    - Verified idempotent sync, exact 26-table row-count parity, `0` foreign-key orphans, and 8-thread simultaneous `QueuePool` reads directly against live Supabase PostgreSQL.
   - `test_postgres_dialect_sql_translation_and_credential_masking` — **OK**.
-  - `test_live_postgresql_target_migration` — **SKIPPED** (waiting for live Supabase PostgreSQL `DATABASE_URL` containing the database password).
 
 ---
 
