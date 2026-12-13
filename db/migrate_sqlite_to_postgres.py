@@ -187,13 +187,24 @@ def migrate_sqlite_to_target(
 
             if is_pg:
                 _reset_postgres_sequences(dst_conn)
-                # Defense in depth on managed Postgres/Supabase: enable RLS & lock down public Data API roles
+
+        # Defense in depth on managed Postgres/Supabase (outside bulk DML lock, only if not already enabled)
+        if engine.dialect.name == "postgresql":
+            with engine.begin() as rls_conn:
+                rls_off = {
+                    r[0]
+                    for r in rls_conn.execute(
+                        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND rowsecurity = false")
+                    ).fetchall()
+                }
                 for t_name in MIGRATION_TABLE_ORDER + ["alembic_version"]:
-                    dst_conn.execute(text(f"ALTER TABLE {t_name} ENABLE ROW LEVEL SECURITY"))
-                try:
-                    dst_conn.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated"))
-                except Exception:
-                    pass
+                    if t_name in rls_off:
+                        rls_conn.execute(text(f"ALTER TABLE {t_name} ENABLE ROW LEVEL SECURITY"))
+                if rls_off:
+                    try:
+                        rls_conn.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated"))
+                    except Exception:
+                        pass
 
         parity = verify_migration_parity(src_path, dst_url, allow_superset=overwrite_authorized)
         parity["migrated_rows_processed"] = migrated_rows

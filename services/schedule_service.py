@@ -189,7 +189,10 @@ def add_doctor_leave(conn: sqlite3.Connection, doctor_id: str, leave_date: str, 
     if not doc:
         return None, ("Doctor not found.", 404)
     conn.execute(
-        "INSERT OR REPLACE INTO doctor_leaves (doctor_id, leave_date, reason) VALUES (?, ?, ?)",
+        """
+        INSERT INTO doctor_leaves (doctor_id, leave_date, reason) VALUES (?, ?, ?)
+        ON CONFLICT (doctor_id, leave_date) DO UPDATE SET reason = excluded.reason
+        """,
         (doctor_id, leave_date.strip(), (reason or "Marked Leave").strip()),
     )
     record_audit_log(conn, actor_uid, actor_role, "ADD_DOCTOR_LEAVE", "doctor_leaves", doctor_id, f"{leave_date}: {reason}")

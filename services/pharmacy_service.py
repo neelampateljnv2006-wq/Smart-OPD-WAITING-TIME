@@ -3,6 +3,7 @@
 import datetime as dt
 import re
 import sqlite3
+from db.database import DB_INTEGRITY_ERRORS
 from services.auth_service import record_audit_log
 
 SEED_MEDICINES = [
@@ -210,7 +211,7 @@ def add_or_update_medicine(conn: sqlite3.Connection, data: dict, actor_uid: str,
             )
         record_audit_log(conn, actor_uid, actor_role, "ADD_MEDICINE", "medicines", mid, f"{mname} stock={stock}")
         conn.commit()
-    except sqlite3.IntegrityError as exc:
+    except DB_INTEGRITY_ERRORS as exc:
         return None, (f"Medicine ID already exists: {exc}", 409)
     return dict(conn.execute("SELECT * FROM medicines WHERE medicine_id = ?", (mid,)).fetchone()), None
 

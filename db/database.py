@@ -1,15 +1,20 @@
 """SQLAlchemy engine factory, connection pooling, safe transaction scope & SQL compatibility layer."""
 
 from contextlib import contextmanager
+from decimal import Decimal
 import re
+import sqlite3
 import ssl
 import threading
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import create_engine, event, text
+from sqlalchemy.exc import IntegrityError as SAIntegrityError
 from sqlalchemy.pool import QueuePool, StaticPool
 
 import config
+
+DB_INTEGRITY_ERRORS = (sqlite3.IntegrityError, SAIntegrityError)
 
 _ENGINE_LOCK = threading.Lock()
 _ENGINES = {}
@@ -114,8 +119,9 @@ class AdaptedRow(dict):
     """Supports both dict lookup row['col'] and positional index row[0] like sqlite3.Row."""
 
     def __init__(self, mapping):
-        super().__init__(mapping)
-        self._values = list(mapping.values())
+        normalized = {k: (float(v) if isinstance(v, Decimal) else v) for k, v in mapping.items()}
+        super().__init__(normalized)
+        self._values = list(normalized.values())
 
     def __getitem__(self, key):
         if isinstance(key, int):
@@ -234,6 +240,21 @@ def open_adapted_connection(db_url: str = None) -> DbConnectionAdapter:
     eng = get_engine(db_url)
     sa_conn = eng.connect()
     return DbConnectionAdapter(sa_conn, engine=eng)
+
+
+def table_exists(conn, table_name: str) -> bool:
+    """Check table existence across both SQLite and PostgreSQL connections cleanly."""
+    if getattr(conn, "dialect_name", "sqlite") == "postgresql":
+        row = conn.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?",
+            (table_name,),
+        ).fetchone()
+        return bool(row)
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return bool(row)
 
 
 @contextmanager

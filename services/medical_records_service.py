@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from werkzeug.utils import secure_filename
 import config
+from db.database import table_exists
 from services.auth_service import normalize_unique_id, record_audit_log
 
 ALLOWED_REPORT_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".csv", ".doc", ".docx"}
@@ -180,7 +181,7 @@ def get_full_medical_history(conn: sqlite3.Connection, patient_id: str, include_
 
     # Include Laboratory Requests if lab_requests table exists (Phase 6 integration)
     lab_requests = []
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lab_requests'").fetchone():
+    if table_exists(conn, "lab_requests"):
         lab_sql = "SELECT * FROM lab_requests WHERE patient_id = ?"
         if not include_unreleased_labs:
             lab_sql += " AND status = 'Report Released'"

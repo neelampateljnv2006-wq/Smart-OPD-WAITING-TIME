@@ -13,6 +13,7 @@ from functools import wraps
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 
 import config
+from db.database import DB_INTEGRITY_ERRORS
 from db.init_db import build_database, mins_to_hhmm, parse_time_to_mins
 from services.auth_service import (
     STAFF_ROLES,
@@ -447,8 +448,8 @@ def api_public_catalog():
     agg = db.execute(
         """
         SELECT COUNT(*) AS total_visits_served,
-               ROUND(AVG(total_wait_mins), 1) AS avg_waiting_time,
-               ROUND(AVG(consultation_duration_mins), 1) AS avg_consult_duration
+               ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 1) AS avg_waiting_time,
+               ROUND(CAST(AVG(consultation_duration_mins) AS NUMERIC), 1) AS avg_consult_duration
         FROM opd_visits
         """
     ).fetchone()
@@ -689,7 +690,7 @@ def api_departments():
         """
         SELECT d.id, d.name, d.code, d.floor, d.avg_consult_mins,
                COUNT(v.id) AS total_visits,
-               ROUND(AVG(v.total_wait_mins), 2) AS avg_wait_mins
+               ROUND(CAST(AVG(v.total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins
         FROM departments d
         LEFT JOIN opd_visits v ON v.department = d.name
         GROUP BY d.id
@@ -710,10 +711,10 @@ def api_dashboard():
         """
         SELECT
             COUNT(*) AS total_patients,
-            ROUND(AVG(total_wait_mins), 2) AS avg_waiting_time,
-            ROUND(AVG(consultation_duration_mins), 2) AS avg_consult_duration,
+            ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_waiting_time,
+            ROUND(CAST(AVG(consultation_duration_mins) AS NUMERIC), 2) AS avg_consult_duration,
             SUM(CASE WHEN total_wait_mins >= 60 THEN 1 ELSE 0 END) AS delay_alert_count,
-            ROUND(100.0 * SUM(CASE WHEN patient_satisfied = 'Yes' THEN 1 ELSE 0 END) / MAX(COUNT(*), 1), 1) AS satisfaction_rate
+            ROUND(CAST(100.0 * SUM(CASE WHEN patient_satisfied = 'Yes' THEN 1 ELSE 0 END) / (CASE WHEN COUNT(*) > 0 THEN COUNT(*) ELSE 1 END) AS NUMERIC), 1) AS satisfaction_rate
         FROM opd_visits
         """
     ).fetchone()
@@ -737,8 +738,8 @@ def api_dashboard():
         SELECT
             department,
             COUNT(*) AS patient_count,
-            ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins,
-            ROUND(AVG(consultation_duration_mins), 2) AS avg_consult_mins,
+            ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins,
+            ROUND(CAST(AVG(consultation_duration_mins) AS NUMERIC), 2) AS avg_consult_mins,
             SUM(CASE WHEN total_wait_mins >= 60 THEN 1 ELSE 0 END) AS delay_alerts
         FROM opd_visits
         GROUP BY department
@@ -751,7 +752,7 @@ def api_dashboard():
         SELECT
             visit_date,
             COUNT(*) AS arrivals,
-            ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins
+            ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins
         FROM opd_visits
         GROUP BY visit_date
         ORDER BY visit_date DESC
@@ -809,8 +810,8 @@ def api_dashboard():
         """
         SELECT
             COUNT(*) AS total_invoices,
-            ROUND(COALESCE(SUM(amount_paid), 0), 2) AS collected_inr,
-            ROUND(COALESCE(SUM(balance_due), 0), 2) AS pending_inr
+            ROUND(CAST(COALESCE(SUM(amount_paid), 0) AS NUMERIC), 2) AS collected_inr,
+            ROUND(CAST(COALESCE(SUM(balance_due), 0) AS NUMERIC), 2) AS pending_inr
         FROM invoices
         """
     ).fetchone()
@@ -992,10 +993,9 @@ def api_register_patient():
     # Generate next unique anonymized Patient_ID if not supplied
     patient_id = (data.get("patient_id") or "").strip()
     if not patient_id:
-        last_num = db.execute(
-            "SELECT MAX(CAST(SUBSTR(patient_id, 2) AS INTEGER)) FROM patients WHERE patient_id LIKE 'P%' AND GLOB('P[0-9]*', patient_id)"
-        ).fetchone()[0]
-        next_num = (last_num or 3500) + 1
+        p_rows = db.execute("SELECT patient_id FROM patients WHERE patient_id LIKE 'P%'").fetchall()
+        nums = [int(str(r[0])[1:]) for r in p_rows if len(str(r[0])) > 1 and str(r[0])[1:].isdigit()]
+        next_num = (max(nums) if nums else 3500) + 1
         patient_id = f"P{next_num}"
 
     # Prevent duplicate active queue entry for same patient on same day
@@ -1212,7 +1212,7 @@ def api_get_queue():
                SUM(CASE WHEN q.status = 'In Consultation' THEN 1 ELSE 0 END) AS in_consultation_count,
                SUM(CASE WHEN q.status IN ('Waiting', 'In Consultation') AND (q.is_emergency = 1 OR q.priority_level IN ('Critical', 'High')) THEN 1 ELSE 0 END) AS emergency_high_count,
                SUM(CASE WHEN q.status IN ('Waiting', 'In Consultation') AND q.delay_alert = 1 THEN 1 ELSE 0 END) AS high_delay_count,
-               ROUND(AVG(CASE WHEN q.status = 'Waiting' THEN q.estimated_wait_mins END), 1) AS avg_est_wait
+               ROUND(CAST(AVG(CASE WHEN q.status = 'Waiting' THEN q.estimated_wait_mins END) AS NUMERIC), 1) AS avg_est_wait
         FROM departments dep
         LEFT JOIN opd_queue q ON q.department = dep.name
         GROUP BY dep.id, dep.name, dep.code
@@ -1403,8 +1403,8 @@ def api_get_doctors():
         f"""
         SELECT d.*,
                COUNT(v.id) AS total_consultations,
-               ROUND(AVG(v.total_wait_mins), 2) AS avg_patient_wait_mins,
-               ROUND(AVG(v.consultation_duration_mins), 2) AS actual_avg_consult_mins,
+               ROUND(CAST(AVG(v.total_wait_mins) AS NUMERIC), 2) AS avg_patient_wait_mins,
+               ROUND(CAST(AVG(v.consultation_duration_mins) AS NUMERIC), 2) AS actual_avg_consult_mins,
                (SELECT COUNT(*) FROM opd_queue q WHERE q.doctor_id = d.doctor_id AND q.status = 'Waiting') AS current_queue_count
         FROM doctors d
         LEFT JOIN opd_visits v ON v.doctor_id = d.doctor_id
@@ -1436,9 +1436,9 @@ def api_add_doctor():
     if not dept:
         return jsonify({"error": f"Department '{dept_name}' does not exist."}), 400
 
-    last_id = db.execute(
-        "SELECT MAX(CAST(SUBSTR(doctor_id, 5) AS INTEGER)) FROM doctors WHERE doctor_id LIKE 'DOC-%'"
-    ).fetchone()[0]
+    d_rows = db.execute("SELECT doctor_id FROM doctors WHERE doctor_id LIKE 'DOC-%'").fetchall()
+    d_nums = [int(str(r[0])[4:]) for r in d_rows if len(str(r[0])) > 4 and str(r[0])[4:].isdigit()]
+    last_id = max(d_nums) if d_nums else None
     doctor_id = (data.get("doctor_id") or f"DOC-{(last_id or 117) + 1}").strip()
 
     try:
@@ -1453,7 +1453,7 @@ def api_add_doctor():
         )
         sync_single_doctor_account(db, doctor_id, doctor_name, dept_name)
         db.commit()
-    except sqlite3.IntegrityError as exc:
+    except DB_INTEGRITY_ERRORS as exc:
         return jsonify({"error": f"Doctor already exists or duplicate ID: {exc}"}), 409
 
     return jsonify({"message": f"Doctor {doctor_name} ({doctor_id}) added.", "doctor_id": doctor_id}), 201
@@ -1616,10 +1616,10 @@ def api_analytics():
         """
         SELECT department,
                COUNT(*) AS patient_count,
-               ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins,
-               ROUND(AVG(registration_delay_mins), 2) AS avg_reg_delay_mins,
-               ROUND(AVG(doctor_wait_mins), 2) AS avg_doc_wait_mins,
-               ROUND(AVG(consultation_duration_mins), 2) AS avg_consult_mins,
+               ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins,
+               ROUND(CAST(AVG(registration_delay_mins) AS NUMERIC), 2) AS avg_reg_delay_mins,
+               ROUND(CAST(AVG(doctor_wait_mins) AS NUMERIC), 2) AS avg_doc_wait_mins,
+               ROUND(CAST(AVG(consultation_duration_mins) AS NUMERIC), 2) AS avg_consult_mins,
                SUM(CASE WHEN wait_flag = 'Delay Alert' THEN 1 ELSE 0 END) AS delay_alerts
         FROM opd_visits
         GROUP BY department
@@ -1629,12 +1629,16 @@ def api_analytics():
 
     hourly_stats = db.execute(
         """
-        SELECT CAST(SUBSTR(checkin_time, 1, INSTR(checkin_time, ':') - 1) AS INTEGER) AS hour,
+        SELECT CASE
+                   WHEN SUBSTR(checkin_time, 2, 1) = ':' THEN CAST(SUBSTR(checkin_time, 1, 1) AS INTEGER)
+                   ELSE CAST(SUBSTR(checkin_time, 1, 2) AS INTEGER)
+               END AS hour,
                COUNT(*) AS arrivals,
-               ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins
+               ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins
         FROM opd_visits
-        GROUP BY hour
-        ORDER BY hour ASC
+        WHERE checkin_time LIKE '%:%'
+        GROUP BY 1
+        ORDER BY 1 ASC
         """
     ).fetchall()
 
@@ -2035,8 +2039,8 @@ def api_live_status():
                COUNT(*) AS total,
                SUM(CASE WHEN patient_status = 'Active' THEN 1 ELSE 0 END) AS active,
                SUM(CASE WHEN patient_status = 'Discharged' THEN 1 ELSE 0 END) AS discharged,
-               ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins,
-               ROUND(AVG(consultation_duration_mins), 2) AS avg_consult_mins
+               ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins,
+               ROUND(CAST(AVG(consultation_duration_mins) AS NUMERIC), 2) AS avg_consult_mins
         FROM opd_visits
         GROUP BY department
         ORDER BY total DESC
@@ -2045,14 +2049,17 @@ def api_live_status():
 
     by_hour = db.execute(
         """
-        SELECT CAST(SUBSTR(checkin_time, 1, INSTR(checkin_time, ':') - 1) AS INTEGER) AS hour,
+        SELECT CASE
+                   WHEN SUBSTR(checkin_time, 2, 1) = ':' THEN CAST(SUBSTR(checkin_time, 1, 1) AS INTEGER)
+                   ELSE CAST(SUBSTR(checkin_time, 1, 2) AS INTEGER)
+               END AS hour,
                COUNT(*) AS arrivals,
                SUM(CASE WHEN patient_status = 'Active' THEN 1 ELSE 0 END) AS active,
-               ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins
+               ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins
         FROM opd_visits
-        WHERE INSTR(checkin_time, ':') > 0
-        GROUP BY hour
-        ORDER BY hour ASC
+        WHERE checkin_time LIKE '%:%'
+        GROUP BY 1
+        ORDER BY 1 ASC
         """
     ).fetchall()
 
@@ -2065,11 +2072,11 @@ def api_live_status():
                d.is_available,
                COUNT(v.id) AS total_consultations,
                SUM(CASE WHEN v.patient_status = 'Active' THEN 1 ELSE 0 END) AS active_visits,
-               ROUND(AVG(v.total_wait_mins), 2) AS avg_wait_mins,
+               ROUND(CAST(AVG(v.total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins,
                (SELECT COUNT(*) FROM opd_queue q WHERE q.doctor_id = d.doctor_id AND q.status IN ('Waiting', 'In Consultation')) AS live_queue_count
         FROM doctors d
         LEFT JOIN opd_visits v ON v.doctor_id = d.doctor_id
-        GROUP BY d.doctor_id
+        GROUP BY d.id, d.doctor_id, d.doctor_name, d.department_name, d.status, d.is_available
         ORDER BY total_consultations DESC, d.doctor_name ASC
         """
     ).fetchall()
@@ -2079,7 +2086,7 @@ def api_live_status():
         SELECT registration_type,
                COUNT(*) AS total,
                SUM(CASE WHEN patient_status = 'Active' THEN 1 ELSE 0 END) AS active,
-               ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins
+               ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins
         FROM opd_visits
         GROUP BY registration_type
         ORDER BY total DESC
@@ -2091,7 +2098,7 @@ def api_live_status():
         SELECT CASE WHEN UPPER(TRIM(COALESCE(is_peak_hour, 'No'))) = 'YES' THEN 'Yes' ELSE 'No' END AS is_peak_hour,
                COUNT(*) AS total,
                SUM(CASE WHEN patient_status = 'Active' THEN 1 ELSE 0 END) AS active,
-               ROUND(AVG(total_wait_mins), 2) AS avg_wait_mins
+               ROUND(CAST(AVG(total_wait_mins) AS NUMERIC), 2) AS avg_wait_mins
         FROM opd_visits
         GROUP BY 1
         ORDER BY is_peak_hour ASC

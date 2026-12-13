@@ -8,6 +8,7 @@ import sqlite3
 from werkzeug.utils import secure_filename
 
 import config
+from db.database import DB_INTEGRITY_ERRORS
 from services.auth_service import record_audit_log
 
 ALLOWED_LAB_EXTS = {"pdf", "png", "jpg", "jpeg", "txt"}
@@ -122,7 +123,7 @@ def add_lab_test(conn: sqlite3.Connection, data: dict, actor_uid: str, actor_rol
         )
         record_audit_log(conn, actor_uid, actor_role, "ADD_LAB_TEST", "lab_tests", tid, tname)
         conn.commit()
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         return None, (f"Lab test '{tname}' already exists.", 409)
     return dict(conn.execute("SELECT * FROM lab_tests WHERE test_id = ?", (tid,)).fetchone()), None
 

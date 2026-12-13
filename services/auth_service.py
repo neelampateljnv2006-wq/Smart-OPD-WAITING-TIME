@@ -67,7 +67,9 @@ def validate_password_strength(password: str, unique_id: str = None):
 
 
 def _migrate_user_accounts_table_if_needed(conn: sqlite3.Connection):
-    """Non-destructively upgrade user_accounts schema cleanly to include RBAC, consent, lockout & password policy."""
+    """Non-destructively upgrade user_accounts schema cleanly on SQLite (PostgreSQL uses Alembic)."""
+    if getattr(conn, "dialect_name", "sqlite") == "postgresql":
+        return
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_accounts'"
     ).fetchone()
@@ -424,7 +426,14 @@ def _record_ip_failure(conn: sqlite3.Connection, client_ip: str, now_dt: dt.date
 
     if not row or (row["window_start"] or "") < window_cutoff:
         conn.execute(
-            "INSERT OR REPLACE INTO login_rate_limits (limit_key, failed_count, window_start, locked_until) VALUES (?, 1, ?, NULL)",
+            """
+            INSERT INTO login_rate_limits (limit_key, failed_count, window_start, locked_until)
+            VALUES (?, 1, ?, NULL)
+            ON CONFLICT (limit_key) DO UPDATE SET
+                failed_count = 1,
+                window_start = excluded.window_start,
+                locked_until = NULL
+            """,
             (key, now_str),
         )
         return False

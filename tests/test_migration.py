@@ -238,6 +238,73 @@ class DatabaseMigrationTestCase(unittest.TestCase):
             res_list = list(pool.map(_pg_worker, range(8)))
         self.assertTrue(all(p >= 2549 and v >= 2549 for p, v in res_list))
 
+        # Live Flask Read-Only Endpoint + MATLAB Analytics + DAL Query Compatibility Verification against PostgreSQL
+        os.environ["DATABASE_URL"] = pg_url
+        config.USE_SQLALCHEMY_DAL = True
+        dispose_all_engines()
+        try:
+            pg_client = smart_opd_app.app.test_client()
+            with pg_client.session_transaction() as sess:
+                sess["role"] = "admin"
+                sess["unique_id"] = "ADMIN-01"
+                sess["display_name"] = "Hospital Administrator"
+                sess["department"] = "Administration"
+                sess["must_change_password"] = False
+                sess["last_activity_ts"] = int(dt.datetime.now().timestamp())
+
+            for ep in [
+                "/api/health",
+                "/api/public/catalog",
+                "/api/departments",
+                "/api/doctors",
+                "/api/dashboard",
+                "/api/analytics",
+                "/api/live-status",
+                "/api/queue",
+                "/api/patients",
+                "/api/billing/patient-charges/P1000",
+                "/api/billing/invoices",
+                "/api/pharmacy/overview",
+                "/api/laboratory/tests",
+                "/api/laboratory/requests",
+                "/api/schedules",
+                "/api/appointments",
+            ]:
+                resp = pg_client.get(ep)
+                self.assertEqual(resp.status_code, 200, f"PostgreSQL DAL endpoint failed on {ep}: {resp.data}")
+
+            # Verify MATLAB bridge / analytics output still served cleanly on PostgreSQL
+            an_json = pg_client.get("/api/analytics").get_json()
+            self.assertIn("matlab_status", an_json)
+            self.assertEqual(len(an_json["sqlite_department_stats"]), 8)
+            self.assertTrue(len(an_json["sqlite_hourly_stats"]) >= 10)
+
+            # Verify ON CONFLICT upserts, table_exists, and EMR medical history on live PostgreSQL with full ROLLBACK
+            from db.database import open_adapted_connection, table_exists
+            from services.auth_service import _record_ip_failure
+            from services.medical_records_service import get_full_medical_history
+            pg_conn = open_adapted_connection(pg_url)
+            try:
+                self.assertTrue(table_exists(pg_conn, "lab_requests"))
+                self.assertTrue(table_exists(pg_conn, "medicine_transactions"))
+                self.assertFalse(table_exists(pg_conn, "nonexistent_table_xyz"))
+                self.assertIsNotNone(get_full_medical_history(pg_conn, "P1000", include_unreleased_labs=True))
+                _record_ip_failure(pg_conn, "198.51.100.99", dt.datetime.now())
+                pg_conn.execute(
+                    """
+                    INSERT INTO doctor_leaves (doctor_id, leave_date, reason) VALUES (?, ?, ?)
+                    ON CONFLICT (doctor_id, leave_date) DO UPDATE SET reason = excluded.reason
+                    """,
+                    ("DOC-101", "2099-12-31", "Rollback Probe"),
+                )
+            finally:
+                pg_conn.rollback()
+                pg_conn.close()
+        finally:
+            config.USE_SQLALCHEMY_DAL = self.orig_use_sa
+            os.environ.pop("DATABASE_URL", None)
+            dispose_all_engines()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

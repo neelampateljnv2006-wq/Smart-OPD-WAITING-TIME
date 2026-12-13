@@ -3,6 +3,7 @@
 import datetime as dt
 import sqlite3
 import uuid
+from db.database import table_exists
 from services.auth_service import record_audit_log
 
 VALID_PAYMENT_STATUSES = ("Pending", "Partially Paid", "Paid", "Refunded")
@@ -82,7 +83,7 @@ def gather_chargeable_items_for_patient(conn: sqlite3.Connection, patient_id: st
 
     # Latest visits / treatments
     visits = conn.execute(
-        "SELECT DISTINCT treatment_id, treatment_name FROM opd_visits WHERE patient_id = ? AND treatment_name IS NOT NULL AND treatment_name != '' ORDER BY id DESC LIMIT 5",
+        "SELECT treatment_id, treatment_name FROM opd_visits WHERE patient_id = ? AND treatment_name IS NOT NULL AND treatment_name != '' GROUP BY treatment_id, treatment_name ORDER BY MAX(id) DESC LIMIT 5",
         (pid,),
     ).fetchall()
     for v in visits:
@@ -94,7 +95,7 @@ def gather_chargeable_items_for_patient(conn: sqlite3.Connection, patient_id: st
         })
 
     # Laboratory charges if lab_requests exists
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lab_requests'").fetchone():
+    if table_exists(conn, "lab_requests"):
         labs = conn.execute(
             "SELECT request_ref, test_name, test_fee FROM lab_requests WHERE patient_id = ? AND status != 'Cancelled'",
             (pid,),
@@ -108,7 +109,7 @@ def gather_chargeable_items_for_patient(conn: sqlite3.Connection, patient_id: st
             })
 
     # Pharmacy charges if medicine_transactions exists
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='medicine_transactions'").fetchone():
+    if table_exists(conn, "medicine_transactions"):
         meds = conn.execute(
             """
             SELECT mt.medicine_id, m.medicine_name, ABS(mt.qty_change) AS qty, mt.unit_price
@@ -323,9 +324,9 @@ def list_invoices(conn: sqlite3.Connection, actor_uid: str, actor_role: str, sta
     totals = conn.execute(
         f"""
         SELECT COUNT(*) AS count,
-               ROUND(COALESCE(SUM(total_amount), 0), 2) AS billed_total,
-               ROUND(COALESCE(SUM(amount_paid), 0), 2) AS collected_total,
-               ROUND(COALESCE(SUM(balance_due), 0), 2) AS pending_total
+               ROUND(CAST(COALESCE(SUM(total_amount), 0) AS NUMERIC), 2) AS billed_total,
+               ROUND(CAST(COALESCE(SUM(amount_paid), 0) AS NUMERIC), 2) AS collected_total,
+               ROUND(CAST(COALESCE(SUM(balance_due), 0) AS NUMERIC), 2) AS pending_total
         FROM invoices {where_sql}
         """,
         params,
