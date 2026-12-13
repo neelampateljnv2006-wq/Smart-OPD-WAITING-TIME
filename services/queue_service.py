@@ -37,11 +37,13 @@ def current_hhmm() -> str:
 
 
 def compute_elapsed_mins(start_hhmm: str, end_hhmm: str) -> float:
-    """Return non-negative minutes elapsed between start_hhmm and end_hhmm."""
+    """Return non-negative minutes elapsed between start_hhmm and end_hhmm (handles midnight rollover)."""
     try:
         s = parse_hhmm_to_mins(start_hhmm)
         e = parse_hhmm_to_mins(end_hhmm)
         diff = e - s
+        if diff < -720:
+            diff += 24 * 60
         return float(max(0, diff))
     except Exception:
         return 0.0
