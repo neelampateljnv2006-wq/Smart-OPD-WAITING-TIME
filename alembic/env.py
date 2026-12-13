@@ -20,7 +20,11 @@ if alembic_cfg.config_file_name is not None:
 
 
 def _resolve_url() -> str:
-    return (alembic_cfg.get_main_option("sqlalchemy.url") or "").strip() or app_config.get_database_url()
+    return (
+        alembic_cfg.attributes.get("target_url")
+        or (alembic_cfg.get_main_option("sqlalchemy.url") or "").strip()
+        or app_config.get_database_url()
+    )
 
 
 def run_migrations_offline() -> None:
