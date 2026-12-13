@@ -112,8 +112,22 @@ def ensure_schema_upgrades(conn: sqlite3.Connection):
         """
     )
     from services.auth_service import ensure_auth_tables_and_seed
+    from services.treatments_service import ensure_treatments_and_ophthalmology
+    from services.schedule_service import ensure_schedule_tables
+    from services.appointments_service import ensure_appointments_table
+    from services.medical_records_service import ensure_medical_history_tables
+    from services.billing_service import ensure_billing_tables
+    from services.pharmacy_service import ensure_pharmacy_tables
+    from services.lab_service import ensure_lab_tables
 
     ensure_auth_tables_and_seed(conn)
+    ensure_treatments_and_ophthalmology(conn)
+    ensure_schedule_tables(conn)
+    ensure_appointments_table(conn)
+    ensure_medical_history_tables(conn)
+    ensure_billing_tables(conn)
+    ensure_pharmacy_tables(conn)
+    ensure_lab_tables(conn)
     conn.commit()
 
 

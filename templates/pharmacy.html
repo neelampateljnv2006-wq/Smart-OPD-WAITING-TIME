@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pharmacy Management — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>OPD Pharmacy Inventory &amp; Prescription Dispensing</h1>
+                <p>Manage medicine batches, supplier restocking, low-stock/expiry alerts, and prescription-authorized dispensing.</p>
+            </div>
+            <span class="badge badge-teal">Strict Rx Authorization Enforced</span>
+        </div>
+
+        <section class="grid-4 mb-3">
+            <div class="kpi-card">
+                <div class="kpi-label">Total Medicines</div>
+                <div class="kpi-value" id="ph-kpi-total">0</div>
+                <div class="kpi-sub">Active formulary SKUs</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Low Stock Alerts</div>
+                <div class="kpi-value" id="ph-kpi-low" style="color:var(--amber-700);">0</div>
+                <div class="kpi-sub">At or below reorder level</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Expiry Alerts (&le;60d)</div>
+                <div class="kpi-value" id="ph-kpi-exp" style="color:var(--red-700);">0</div>
+                <div class="kpi-sub">Expired or expiring soon</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Pending Approved Rx</div>
+                <div class="kpi-value" id="ph-kpi-rx" style="color:var(--teal-700);">0</div>
+                <div class="kpi-sub">Ready for dispensing</div>
+            </div>
+        </section>
+
+        <div id="ph-alerts-banner" class="card mb-3" style="display:none;border-color:rgba(217,119,6,0.45);background:rgba(255,251,235,0.92);"></div>
+
+        {% if session.get('role') in ('pharmacist', 'admin') %}
+        <div class="grid-2 mb-3">
+            <!-- Dispense Against Prescription -->
+            <section class="card">
+                <div class="card-header">
+                    <h2>Dispense Against Approved Prescription</h2>
+                    <span class="badge badge-green">Rx Required</span>
+                </div>
+                <div id="ph-pending-rx-list" class="mb-2" style="max-height:210px;overflow:auto;"></div>
+                <form id="ph-dispense-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="disp-rx-ref">Approved Prescription Ref</label>
+                            <input type="text" id="disp-rx-ref" class="form-control" placeholder="e.g. RX-20261212-1001" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="disp-med-id">Medicine</label>
+                            <select id="disp-med-id" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="disp-qty">Quantity</label>
+                            <input type="number" id="disp-qty" class="form-control" min="1" value="10" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="disp-notes">Pharmacist Note</label>
+                            <input type="text" id="disp-notes" class="form-control" placeholder="Counselling / batch note">
+                        </div>
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <span id="disp-feedback" style="font-size:0.86rem;"></span>
+                        <button type="submit" class="btn btn-primary">Dispense Medicine</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Stock Purchase & Restock -->
+            <section class="card">
+                <div class="card-header">
+                    <h2>Record Stock Purchase / Restock</h2>
+                    <span class="badge badge-blue">Inventory Ledger</span>
+                </div>
+                <form id="ph-purchase-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="pur-med-id">Medicine</label>
+                            <select id="pur-med-id" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="pur-qty">Purchased Quantity</label>
+                            <input type="number" id="pur-qty" class="form-control" min="1" value="100" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="pur-batch">New Batch Number</label>
+                            <input type="text" id="pur-batch" class="form-control" placeholder="Optional override">
+                        </div>
+                        <div class="form-group">
+                            <label for="pur-expiry">New Expiry Date</label>
+                            <input type="date" id="pur-expiry" class="form-control">
+                        </div>
+                        <div class="form-group" style="grid-column:1 / -1;">
+                            <label for="pur-note">Supplier Invoice / Purchase Note</label>
+                            <input type="text" id="pur-note" class="form-control" placeholder="e.g. PO-8821 MedPlus Distributors">
+                        </div>
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <span id="pur-feedback" style="font-size:0.86rem;"></span>
+                        <button type="submit" class="btn btn-secondary">Record Purchase</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        <!-- Add or Update Medicine Form -->
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2 id="med-form-title">Add New Medicine to Formulary</h2>
+                <button type="button" id="med-reset-btn" class="btn btn-secondary btn-sm">Clear / New Mode</button>
+            </div>
+            <form id="ph-med-form">
+                <input type="hidden" id="med-edit-id" value="">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="med-name">Medicine Name</label>
+                        <input type="text" id="med-name" class="form-control" placeholder="e.g. Cefixime 200mg" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-generic">Generic Name</label>
+                        <input type="text" id="med-generic" class="form-control" placeholder="e.g. Cefixime">
+                    </div>
+                    <div class="form-group">
+                        <label for="med-mfg">Manufacturer</label>
+                        <input type="text" id="med-mfg" class="form-control" placeholder="e.g. Cipla">
+                    </div>
+                    <div class="form-group">
+                        <label for="med-batch">Batch Number</label>
+                        <input type="text" id="med-batch" class="form-control" placeholder="e.g. B2609" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-expiry">Expiry Date</label>
+                        <input type="date" id="med-expiry" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-stock">Available Stock</label>
+                        <input type="number" id="med-stock" class="form-control" min="0" value="100" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-reorder">Reorder Level</label>
+                        <input type="number" id="med-reorder" class="form-control" min="1" value="30" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-price">Unit Price (&#8377;)</label>
+                        <input type="number" id="med-price" class="form-control" min="0" step="0.5" value="12" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-supplier">Supplier Name</label>
+                        <input type="text" id="med-supplier" class="form-control" placeholder="e.g. Apex Pharma">
+                    </div>
+                    <div class="form-group">
+                        <label for="med-supplier-contact">Supplier Contact</label>
+                        <input type="text" id="med-supplier-contact" class="form-control" placeholder="+91-98...">
+                    </div>
+                </div>
+                <div class="mt-2 flex-between">
+                    <span id="med-feedback" style="font-size:0.86rem;"></span>
+                    <button type="submit" class="btn btn-primary" id="med-submit-btn">Save Medicine</button>
+                </div>
+            </form>
+        </section>
+        {% endif %}
+
+        <!-- Medicine Inventory Table -->
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Medicine Inventory &amp; Batch Alerts</h2>
+                <input type="text" id="ph-search" class="form-control" style="max-width:300px;" placeholder="Search name, generic, ID or batch...">
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Med ID</th>
+                            <th>Medicine &amp; Generic</th>
+                            <th>Manufacturer / Supplier</th>
+                            <th>Batch &amp; Expiry</th>
+                            <th>Stock / Reorder</th>
+                            <th>Unit Price</th>
+                            <th>Alerts</th>
+                            {% if session.get('role') in ('pharmacist', 'admin') %}
+                            <th>Action</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody id="ph-med-tbody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Transaction History -->
+        <section class="card">
+            <div class="card-header">
+                <h2>Medicine Transaction History (Purchases &amp; Dispenses)</h2>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Type</th>
+                            <th>Medicine</th>
+                            <th>Qty Change</th>
+                            <th>Patient / Rx Ref</th>
+                            <th>Batch</th>
+                            <th>Total (&#8377;)</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ph-tx-tbody"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script>
+        window.SMART_OPD_ROLE = {{ (session.get('role') or '') | tojson }};
+    </script>
+    <script src="/static/js/pharmacy.js"></script>
+</body>
+</html>

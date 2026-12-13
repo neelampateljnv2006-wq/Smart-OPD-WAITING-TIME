@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS patients (
     doctor_name TEXT NOT NULL,
     registration_type TEXT NOT NULL DEFAULT 'Walk-in',
     payment_type TEXT NOT NULL DEFAULT 'Cash',
+    treatment_id TEXT,
+    treatment_name TEXT,
     data_source TEXT NOT NULL DEFAULT 'real_csv' CHECK (data_source IN ('real_csv', 'live_entry', 'synthetic')),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -69,6 +71,8 @@ CREATE TABLE IF NOT EXISTS opd_visits (
     doctor_status TEXT DEFAULT 'Available',
     doctor_availability INTEGER DEFAULT 1,
     emergency_cases INTEGER DEFAULT 0,
+    treatment_id TEXT,
+    treatment_name TEXT,
     patient_status TEXT NOT NULL DEFAULT 'Discharged' CHECK (patient_status IN ('Active', 'Discharged', 'Cancelled')),
     queue_status TEXT NOT NULL DEFAULT 'Completed' CHECK (queue_status IN ('Completed', 'Waiting', 'In Consultation', 'Cancelled')),
     data_source TEXT NOT NULL DEFAULT 'real_csv' CHECK (data_source IN ('real_csv', 'live_entry', 'synthetic')),
@@ -96,6 +100,8 @@ CREATE TABLE IF NOT EXISTS opd_queue (
     doctor_availability INTEGER NOT NULL DEFAULT 1,
     emergency_cases INTEGER NOT NULL DEFAULT 0,
     expected_consult_mins REAL NOT NULL DEFAULT 16.0,
+    treatment_id TEXT,
+    treatment_name TEXT,
     estimated_wait_mins REAL DEFAULT 0,
     actual_wait_mins REAL,
     estimated_start_time TEXT,
@@ -131,10 +137,22 @@ CREATE TABLE IF NOT EXISTS prediction_logs (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS opd_treatments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    treatment_id TEXT NOT NULL UNIQUE,
+    department TEXT NOT NULL,
+    display_department TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'department' CHECK (category IN ('department', 'service')),
+    treatment_name TEXT NOT NULL,
+    default_duration_mins REAL NOT NULL DEFAULT 16.0,
+    description TEXT,
+    UNIQUE(department, treatment_name)
+);
+
 CREATE TABLE IF NOT EXISTS user_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     unique_id TEXT NOT NULL UNIQUE,
-    role TEXT NOT NULL CHECK (role IN ('patient', 'doctor')),
+    role TEXT NOT NULL CHECK (role IN ('admin', 'doctor', 'receptionist', 'pharmacist', 'lab_tech', 'patient')),
     display_name TEXT NOT NULL,
     department TEXT,
     doctor_id TEXT,
@@ -142,10 +160,25 @@ CREATE TABLE IF NOT EXISTS user_accounts (
     notes TEXT,
     password_hash TEXT,
     is_registered INTEGER NOT NULL DEFAULT 0 CHECK (is_registered IN (0, 1)),
+    consent_given INTEGER NOT NULL DEFAULT 0 CHECK (consent_given IN (0, 1)),
+    consent_timestamp TEXT,
     issued_at TEXT NOT NULL DEFAULT (datetime('now')),
     registered_at TEXT,
     last_login_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_uid TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT,
+    details TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_id);
 
 CREATE INDEX IF NOT EXISTS idx_visits_date ON opd_visits(visit_date);
 CREATE INDEX IF NOT EXISTS idx_visits_dept ON opd_visits(department);

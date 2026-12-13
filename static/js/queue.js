@@ -123,7 +123,11 @@ function setupAutoRefresh() {
 }
 
 async function initQueueMetadata() {
-    const [deptRes, docRes] = await Promise.all([apiGet("/api/departments"), apiGet("/api/doctors")]);
+    const [deptRes, docRes] = await Promise.all([
+        apiGet("/api/departments"),
+        apiGet("/api/doctors"),
+        window.SmartOpdTreatments.loadTreatmentsCatalog()
+    ]);
     queueDepartments = deptRes.departments || [];
     queueDoctors = docRes.doctors || [];
 
@@ -137,7 +141,11 @@ async function initQueueMetadata() {
         if (iuDept) iuDept.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(d.name)}">${escapeHtml(label)}</option>`);
     });
     syncCheckinDoctors();
-    if (iuDept) syncIssueDoctors();
+    syncCheckinTreatments();
+    if (iuDept) {
+        syncIssueDoctors();
+        syncIssueTreatments();
+    }
 }
 
 function syncIssueDoctors() {
@@ -147,6 +155,15 @@ function syncIssueDoctors() {
     docSel.innerHTML = list.map((d) =>
         `<option value="${escapeHtml(d.doctor_id)}">${escapeHtml(d.doctor_name)} (${escapeHtml(d.doctor_id)})</option>`
     ).join("");
+    syncIssueTreatments();
+}
+
+function syncIssueTreatments() {
+    const dept = document.getElementById("iu-dept") ? document.getElementById("iu-dept").value : "";
+    const tSel = document.getElementById("iu-treatment");
+    if (tSel && window.SmartOpdTreatments) {
+        window.SmartOpdTreatments.populateTreatmentSelect(tSel, dept, true);
+    }
 }
 
 async function loadIssuedIds() {
@@ -179,11 +196,14 @@ async function handleIssueUniqueId(e) {
     const msg = document.getElementById("iu-feedback");
     msg.innerHTML = `<span style="color:var(--ink-600);">Issuing Unique ID...</span>`;
     try {
+        const iuTreat = window.SmartOpdTreatments.getSelectedTreatmentPayload(document.getElementById("iu-treatment"));
         const res = await apiSend("/api/doctor/issue-id", "POST", {
             patient_name: document.getElementById("iu-name").value.trim(),
             unique_id: document.getElementById("iu-custom-uid").value.trim(),
             department: document.getElementById("iu-dept").value,
             doctor_id: document.getElementById("iu-doctor").value,
+            treatment_id: iuTreat.treatment_id,
+            treatment_name: iuTreat.treatment_name,
             priority_level: document.getElementById("iu-priority").value,
             notes: document.getElementById("iu-notes").value.trim(),
             check_in_now: document.getElementById("iu-checkin-now").checked
@@ -212,6 +232,15 @@ function syncCheckinDoctors() {
     docSel.innerHTML = list.map((d) =>
         `<option value="${escapeHtml(d.doctor_id)}">${escapeHtml(d.doctor_name)} (${escapeHtml(d.status)})</option>`
     ).join("");
+    syncCheckinTreatments();
+}
+
+function syncCheckinTreatments() {
+    const dept = document.getElementById("qc-dept") ? document.getElementById("qc-dept").value : "";
+    const tSel = document.getElementById("qc-treatment");
+    if (tSel && window.SmartOpdTreatments) {
+        window.SmartOpdTreatments.populateTreatmentSelect(tSel, dept, true);
+    }
 }
 
 async function loadQueue() {
@@ -394,7 +423,10 @@ function renderQueueTable(rows, doctors) {
                     <strong>${escapeHtml(q.patient_name)}</strong>
                     <div style="font-size:0.78rem;color:var(--ink-500);">ID: ${escapeHtml(q.patient_id)} &middot; ${sourceBadge("queue", q.is_synthetic)}</div>
                 </td>
-                <td>${escapeHtml(displayDeptName(q.department))}</td>
+                <td>
+                    <strong>${escapeHtml(displayDeptName(q.department))}</strong>
+                    ${q.treatment_name ? `<div style="margin-top:0.2rem;"><span class="treatment-id-pill">${escapeHtml(q.treatment_id || "OPD")}</span> <span style="font-size:0.76rem;color:var(--ink-700);">${escapeHtml(q.treatment_name)}</span></div>` : ""}
+                </td>
                 <td>${priorityBadge(q.priority_level, q.is_emergency)}</td>
                 <td>
                     <select class="form-control" style="padding:0.25rem 0.45rem;font-size:0.82rem;min-width:135px;" onchange="reassignDoctor(${q.id}, this.value)">
@@ -441,11 +473,14 @@ async function handleQueueCheckin(e) {
 
     try {
         const isEmerg = Number(document.getElementById("qc-emerg").value || 0);
+        const qcTreat = window.SmartOpdTreatments.getSelectedTreatmentPayload(document.getElementById("qc-treatment"));
         const res = await apiSend("/api/queue", "POST", {
             patient_id: document.getElementById("qc-pid").value.trim(),
             patient_name: document.getElementById("qc-name").value.trim(),
             department: document.getElementById("qc-dept").value,
             doctor_id: document.getElementById("qc-doctor").value,
+            treatment_id: qcTreat.treatment_id,
+            treatment_name: qcTreat.treatment_name,
             priority_level: document.getElementById("qc-priority").value,
             is_emergency: isEmerg,
             emergency_cases: isEmerg,

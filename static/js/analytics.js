@@ -136,6 +136,24 @@ async function loadAnalytics() {
         </tr>
     `).join("");
 
+    const treatEl = document.getElementById("analytics-treatment-body");
+    if (treatEl) {
+        const ts = data.sqlite_treatment_stats || [];
+        if (!ts.length) {
+            treatEl.innerHTML = "No individual treatments recorded on check-in visits yet.";
+        } else {
+            treatEl.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Treatment ID</th><th>Treatment / Service</th><th>Department</th><th>Total Visits</th><th>Currently Active</th></tr></thead><tbody>${ts.map((t) => `
+                <tr>
+                    <td><span class="treatment-id-pill">${escapeHtml(t.treatment_id || "OPD")}</span></td>
+                    <td><strong>${escapeHtml(t.treatment_name)}</strong></td>
+                    <td>${escapeHtml(t.department)}</td>
+                    <td>${t.visit_count}</td>
+                    <td><span class="badge badge-moderate">${t.active_count || 0}</span></td>
+                </tr>
+            `).join("")}</tbody></table></div>`;
+        }
+    }
+
     // MATLAB Chart Gallery
     const gallery = document.getElementById("charts-gallery");
     gallery.innerHTML = (ms.charts || []).map((ch) => `

@@ -15,8 +15,11 @@ db/*.db-wal
 db/*.db-shm
 
 # Secrets & OS / IDE files
+uploads/
+backups/
 .env
 .env.*
+!.env.example
 .vscode/
 .idea/
 .DS_Store

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Doctor Schedule Management — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Doctor Availability &amp; Schedule Management</h1>
+                <p>Configure consultation timings, available days, breaks, capacity &amp; leave dates—reflected live in Online Appointment Booking.</p>
+            </div>
+            <div style="display:flex;gap:0.55rem;flex-wrap:wrap;">
+                <a href="/appointments.html" class="btn btn-secondary btn-sm">View Booking Slots</a>
+                <a href="/doctors.html" class="btn btn-primary btn-sm">Doctor Roster</a>
+            </div>
+        </div>
+
+        <section class="grid-2 mb-3" style="align-items:start;">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Configure Doctor Schedule &amp; Timings</h2>
+                    <span class="badge badge-teal">Syncs with Appointments</span>
+                </div>
+                <form id="sch-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="sch-doctor">Select Doctor</label>
+                            <select id="sch-doctor" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-days">Available Days (CSV)</label>
+                            <input type="text" id="sch-days" class="form-control" value="Mon,Tue,Wed,Thu,Fri,Sat" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-start">Working Start Time</label>
+                            <input type="time" id="sch-start" class="form-control" value="09:00" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-end">Working End Time</label>
+                            <input type="time" id="sch-end" class="form-control" value="17:00" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-brk-start">Break Start</label>
+                            <input type="time" id="sch-brk-start" class="form-control" value="13:00">
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-brk-end">Break End</label>
+                            <input type="time" id="sch-brk-end" class="form-control" value="14:00">
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-dur">Consultation Duration (min)</label>
+                            <input type="number" id="sch-dur" class="form-control" min="5" max="120" value="15" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-cap">Daily Appointment Capacity</label>
+                            <input type="number" id="sch-cap" class="form-control" min="1" max="120" value="24" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-phone">Contact Phone</label>
+                            <input type="text" id="sch-phone" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="sch-email">Clinical Email</label>
+                            <input type="email" id="sch-email" class="form-control">
+                        </div>
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <button type="submit" class="btn btn-primary btn-sm">Save Doctor Schedule</button>
+                        <span id="sch-feedback" style="font-size:0.86rem;"></span>
+                    </div>
+                </form>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>Mark Leave / Unavailable Date</h2>
+                    <span class="badge badge-moderate">Blocks Slots Immediately</span>
+                </div>
+                <form id="leave-form" class="form-grid" style="align-items:end;">
+                    <div class="form-group">
+                        <label for="lv-doctor">Doctor</label>
+                        <select id="lv-doctor" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="lv-date">Leave Date</label>
+                        <input type="date" id="lv-date" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="lv-reason">Reason</label>
+                        <input type="text" id="lv-reason" class="form-control" placeholder="e.g. Conference / Medical Leave">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Add Leave Date</button>
+                </form>
+                <div id="lv-feedback" class="mt-1 mb-2" style="font-size:0.86rem;"></div>
+                <h3 style="font-size:0.95rem;margin-bottom:0.5rem;">Scheduled Leave Dates for Selected Doctor</h3>
+                <div id="lv-list" style="display:flex;gap:0.5rem;flex-wrap:wrap;"></div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>All Doctor Consultation Schedules &amp; Live Capacities</h2>
+                <select id="sch-dept-filter" class="form-control"><option value="">All Departments</option></select>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Doctor</th>
+                            <th>Department &amp; Contact</th>
+                            <th>Available Days</th>
+                            <th>Timings &amp; Break</th>
+                            <th>Slot / Cap</th>
+                            <th>Leave Dates</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sch-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script>
+        window.SMART_OPD_USER = {{ {'role': session.get('role') or '', 'doctor_id': session.get('doctor_id') or ''} | tojson }};
+    </script>
+    <script src="/static/js/schedules.js"></script>
+</body>
+</html>

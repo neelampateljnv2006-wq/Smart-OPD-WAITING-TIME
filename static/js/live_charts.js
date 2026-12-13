@@ -37,6 +37,11 @@
         setText("live-count-queue", c.queue_active);
         setText("live-count-predictions", c.predictions_logged);
         setText("live-updated-at", data.updated_at || "Just now");
+        const sbBadge = document.getElementById("sidebar-queue-badge");
+        if (sbBadge && c.queue_active !== undefined) {
+            sbBadge.textContent = c.queue_active;
+            sbBadge.style.display = Number(c.queue_active) > 0 ? "inline-block" : "none";
+        }
     }
 
     function renderLiveCharts(data) {

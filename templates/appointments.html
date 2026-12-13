@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Online Appointment Booking — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Online OPD Appointment Booking</h1>
+                <p>Select department, specialist, live open dates &amp; non-overlapping slots—integrated directly with Doctor Schedules &amp; Queue Check-In.</p>
+            </div>
+            <div style="display:flex;gap:0.55rem;flex-wrap:wrap;">
+                <span class="badge badge-teal">Double-Booking Prevention Active</span>
+                {% if session.get('role') in ('doctor', 'admin', 'receptionist') %}
+                    <a href="/schedules.html" class="btn btn-secondary btn-sm">Doctor Schedules</a>
+                    <a href="/queue.html" class="btn btn-primary btn-sm">Live Queue Board</a>
+                {% else %}
+                    <a href="/patient-portal.html" class="btn btn-secondary btn-sm">My OPD Portal</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Appointment Booking Form + Live Slot Grid -->
+        <section class="grid-2 mb-3" style="align-items:start;">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Book Outpatient Appointment</h2>
+                    <span class="badge badge-info">Real-Time Schedule Sync</span>
+                </div>
+                <form id="book-appointment-form">
+                    <div class="form-grid">
+                        {% if session.get('role') in ('doctor', 'admin', 'receptionist') %}
+                        <div class="form-group">
+                            <label for="ap-pid">Patient Unique ID (blank = auto-issue)</label>
+                            <input type="text" id="ap-pid" class="form-control" placeholder="e.g. OPD-UID-4001">
+                        </div>
+                        <div class="form-group">
+                            <label for="ap-pname">Patient Name</label>
+                            <input type="text" id="ap-pname" class="form-control" placeholder="Required if new Unique ID">
+                        </div>
+                        {% endif %}
+                        <div class="form-group">
+                            <label for="ap-dept">OPD Department</label>
+                            <select id="ap-dept" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ap-doctor">Consulting Doctor</label>
+                            <select id="ap-doctor" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ap-treatment">Treatment / Consultation Type</label>
+                            <select id="ap-treatment" class="form-control"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ap-type">Visit Category</label>
+                            <select id="ap-type" class="form-control">
+                                <option value="Consultation">Consultation</option>
+                                <option value="Follow-up">Follow-up</option>
+                                <option value="Treatment">Treatment</option>
+                                <option value="Checkup">Checkup</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ap-date">Appointment Date</label>
+                            <select id="ap-date" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ap-time">Selected Time Slot</label>
+                            <input type="text" id="ap-time" class="form-control" placeholder="Click an available slot on right" readonly required>
+                        </div>
+                    </div>
+                    <div class="form-group mt-2">
+                        <label for="ap-reason">Symptoms / Visit Notes (optional)</label>
+                        <input type="text" id="ap-reason" class="form-control" placeholder="Brief clinical reason or follow-up details">
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <button type="submit" class="btn btn-primary">Confirm Appointment Booking</button>
+                        <div id="ap-feedback" style="font-size:0.88rem;"></div>
+                    </div>
+                </form>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h2>Available Time Slots</h2>
+                        <span id="ap-slot-meta" style="font-size:0.82rem;color:var(--ink-600);">Select a doctor and date</span>
+                    </div>
+                    <span class="badge badge-teal" id="ap-cap-badge">— Slots Open</span>
+                </div>
+                <div id="ap-dates-strip" style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.9rem;"></div>
+                <div id="ap-slots-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:0.55rem;"></div>
+            </div>
+        </section>
+
+        <!-- Reschedule Modal / Inline Panel -->
+        <section id="reschedule-panel" class="card mb-3" style="display:none;border-color:var(--cyan-500);">
+            <div class="card-header">
+                <h2>Reschedule Appointment: <span id="rs-ref"></span></h2>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('reschedule-panel').style.display='none'">Close</button>
+            </div>
+            <form id="reschedule-form" class="form-grid" style="align-items:end;">
+                <input type="hidden" id="rs-id">
+                <input type="hidden" id="rs-doc-id">
+                <div class="form-group">
+                    <label for="rs-date">New Date</label>
+                    <input type="date" id="rs-date" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="rs-time">New Open Time Slot</label>
+                    <select id="rs-time" class="form-control" required></select>
+                </div>
+                <button type="submit" class="btn btn-primary">Save Rescheduled Slot</button>
+            </form>
+            <div id="rs-feedback" class="mt-1" style="font-size:0.86rem;"></div>
+        </section>
+
+        <!-- Appointments Management / History Table -->
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h2>Appointments Roster &amp; History (<span id="ap-total-count">0</span>)</h2>
+                </div>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <input type="text" id="ap-search" class="form-control" placeholder="Search booking ref, patient, doctor..." style="min-width:200px;">
+                    <select id="ap-filter-dept" class="form-control"><option value="">All Departments</option></select>
+                    <select id="ap-filter-status" class="form-control"><option value="">All Statuses</option></select>
+                    <input type="date" id="ap-filter-date" class="form-control">
+                    <button type="button" id="ap-filter-btn" class="btn btn-secondary btn-sm">Filter</button>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Booking Ref</th>
+                            <th>Patient</th>
+                            <th>Department &amp; Treatment</th>
+                            <th>Doctor</th>
+                            <th>Date &amp; Slot</th>
+                            <th>Status</th>
+                            <th>Queue Token</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ap-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script>
+        window.SMART_OPD_ROLE = {{ (session.get('role') or '') | tojson }};
+    </script>
+    <script src="/static/js/appointments.js"></script>
+</body>
+</html>

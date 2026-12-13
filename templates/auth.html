@@ -24,7 +24,8 @@
                 <div class="auth-tabs" role="tablist">
                     <button type="button" class="auth-tab" data-mode="signup" id="tab-signup">Sign Up (Unique ID)</button>
                     <button type="button" class="auth-tab" data-mode="patient" id="tab-patient">Patient Sign In</button>
-                    <button type="button" class="auth-tab" data-mode="doctor" id="tab-doctor">Doctor Sign In</button>
+                    <button type="button" class="auth-tab" data-mode="doctor" id="tab-doctor">Staff Sign In</button>
+                    <button type="button" class="auth-tab" data-mode="reset" id="tab-reset">Reset Password</button>
                 </div>
 
                 <!-- Patient Sign Up Form -->
@@ -50,6 +51,10 @@
                             <input type="password" id="su-confirm" class="form-control" minlength="6" required>
                         </div>
                     </div>
+                    <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.82rem;color:var(--ink-700);margin-bottom:0.85rem;cursor:pointer;">
+                        <input type="checkbox" id="su-consent" checked required style="margin-top:0.2rem;accent-color:var(--teal-700);">
+                        <span>I consent to Smart OPD securely collecting and sharing my outpatient visit, prescription, and released lab data with authorized care staff.</span>
+                    </label>
                     <button type="submit" class="btn btn-primary" style="width:100%;">Activate My OPD Account</button>
                 </form>
 
@@ -69,21 +74,75 @@
                     </p>
                 </form>
 
-                <!-- Doctor Sign In Form -->
+                <!-- Doctor / Hospital Staff Sign In Form -->
                 <form id="form-doctor" style="display:none;">
                     <div class="alert alert-info mb-2" style="margin-top:0;">
-                        <strong>Clinical Staff Access:</strong> Sign in with your Doctor ID (e.g. <code>DOC-101</code> for Dr. Bose) to issue patient Unique IDs, manage OPD queues, and inspect hospital analytics.
-                        <div style="font-size:0.8rem;margin-top:0.3rem;">Staff verification passcode for seeded demo doctors: <code>Doctor@123</code></div>
+                        <strong>Hospital Staff &amp; Clinical Access:</strong> Sign in with your Hospital-issued Staff ID and password.
+                        First-time or reset staff accounts will be prompted to set a strong personal password before accessing clinical modules.
                     </div>
                     <div class="form-group mb-2">
-                        <label for="di-uid">Doctor ID</label>
-                        <input type="text" id="di-uid" class="form-control" placeholder="e.g. DOC-101" required>
+                        <label for="di-uid">Staff / Doctor ID</label>
+                        <input type="text" id="di-uid" class="form-control" placeholder="Enter your assigned Staff or Doctor ID" required>
                     </div>
                     <div class="form-group mb-2">
                         <label for="di-pass">Staff Password</label>
                         <input type="password" id="di-pass" class="form-control" required>
                     </div>
-                    <button type="submit" class="btn btn-primary" style="width:100%;">Sign In as Doctor</button>
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Sign In as Staff / Doctor</button>
+                    <p style="font-size:0.84rem;color:var(--ink-500);margin-top:0.8rem;text-align:center;">
+                        Need to reset or rotate credentials? <a href="#" onclick="switchAuthMode('reset');return false;"><strong>Reset Password</strong></a>
+                    </p>
+                </form>
+
+                <!-- Forced / Voluntary Change Password Form -->
+                <form id="form-change-password" style="display:none;">
+                    <div class="alert alert-warning mb-2" style="margin-top:0;">
+                        <strong>Password Rotation Required:</strong> Set a strong personal password (min 8 chars, uppercase, lowercase &amp; number) before accessing Smart OPD modules.
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="cp-current">Current Password</label>
+                        <input type="password" id="cp-current" class="form-control" required>
+                    </div>
+                    <div class="grid-2 mb-2">
+                        <div class="form-group">
+                            <label for="cp-new">New Strong Password</label>
+                            <input type="password" id="cp-new" class="form-control" minlength="8" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="cp-confirm">Confirm New Password</label>
+                            <input type="password" id="cp-confirm" class="form-control" minlength="8" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Update Password &amp; Continue</button>
+                </form>
+
+                <!-- Secure Password Reset Form -->
+                <form id="form-reset" style="display:none;">
+                    <div class="alert alert-info mb-2" style="margin-top:0;">
+                        Enter your User / Unique ID and the single-use reset token issued by your Hospital Admin or Clinical Reception Desk.
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="rs-uid">User / Unique ID</label>
+                        <input type="text" id="rs-uid" class="form-control" placeholder="e.g. OPD-UID-4001 or Staff ID" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="rs-token">Single-Use Reset Token</label>
+                        <input type="text" id="rs-token" class="form-control" placeholder="Paste single-use token from Hospital Desk" required>
+                    </div>
+                    <div class="grid-2 mb-2">
+                        <div class="form-group">
+                            <label for="rs-new">New Strong Password</label>
+                            <input type="password" id="rs-new" class="form-control" minlength="8" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="rs-confirm">Confirm Password</label>
+                            <input type="password" id="rs-confirm" class="form-control" minlength="8" required>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+                        <button type="button" id="rs-request-btn" class="btn btn-secondary">Request Reset Queue</button>
+                        <button type="submit" class="btn btn-primary" style="flex:1;">Confirm Password Reset</button>
+                    </div>
                 </form>
 
                 <div id="auth-feedback" class="mt-2" style="font-size:0.9rem;"></div>

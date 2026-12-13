@@ -23,25 +23,29 @@
         </div>
 
         <section class="grid-4 mb-3">
-            <div class="kpi-card" style="border-top-color:#ea580c;">
+            <div class="kpi-card">
                 <div class="kpi-label">Active OPD Patients</div>
                 <div class="kpi-value" id="live-count-active">—</div>
                 <div class="kpi-sub">Checked-in / Waiting / In Consult</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
-            <div class="kpi-card" style="border-top-color:#0f766e;">
+            <div class="kpi-card">
                 <div class="kpi-label">Discharged Patients</div>
                 <div class="kpi-value" id="live-count-discharged">—</div>
                 <div class="kpi-sub">Completed Visits in Store</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
-            <div class="kpi-card" style="border-top-color:#2563eb;">
+            <div class="kpi-card">
                 <div class="kpi-label">Total OPD Records</div>
                 <div class="kpi-value" id="live-count-total">—</div>
                 <div class="kpi-sub">Shared SQLite Store</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
-            <div class="kpi-card" style="border-top-color:#64748b;">
+            <div class="kpi-card">
                 <div class="kpi-label">Live Sync Timestamp</div>
                 <div class="kpi-value" style="font-size:1.1rem;" id="live-updated-at">—</div>
                 <div class="kpi-sub">Auto-updates on Add/Discharge</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
         </section>
 
@@ -63,6 +67,10 @@
                     <div class="form-group">
                         <label for="reg-doctor">Assigned Doctor</label>
                         <select id="reg-doctor" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-treatment">Treatment / Consultation Type</label>
+                        <select id="reg-treatment" class="form-control"></select>
                     </div>
                     <div class="form-group">
                         <label for="reg-priority">Clinical Priority</label>
@@ -106,10 +114,40 @@
                     </div>
                 </div>
                 <div class="mt-2 flex-between">
-                    <button type="submit" class="btn btn-primary">Register Patient &amp; Queue</button>
+                    <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+                        <button type="submit" class="btn btn-primary">Register Patient &amp; Queue</button>
+                        <button type="button" id="toggle-patients-treatments-btn" class="btn btn-secondary btn-sm">Browse 8 Departments &amp; Treatments</button>
+                    </div>
                     <div id="reg-feedback" style="font-size:0.9rem;"></div>
                 </div>
             </form>
+        </section>
+
+        <section class="card mb-3" id="patients-treatments-panel" style="display:none;">
+            <div class="card-header">
+                <div>
+                    <h2>OPD Departments, Treatments &amp; Services Catalog</h2>
+                    <span style="font-size:0.84rem;color:var(--ink-600);">Click any treatment or OPD service below to auto-fill Department, Doctor &amp; Treatment in the check-in form above.</span>
+                </div>
+                <button type="button" id="close-patients-treatments-btn" class="btn btn-secondary btn-sm">Close</button>
+            </div>
+            <div class="treatments-toolbar" style="margin-top:0;">
+                <div class="treatments-stats-row">
+                    <span class="badge badge-teal"><strong id="pt-count-depts">8</strong>&nbsp;Departments</span>
+                    <span class="badge badge-info"><strong id="pt-count-total">51</strong>&nbsp;Treatments</span>
+                    <span class="badge badge-low"><strong id="pt-count-services">9</strong>&nbsp;Additional Services</span>
+                </div>
+                <div class="treatments-filter-controls">
+                    <input type="text" id="patient-treat-search" class="form-control" placeholder="Search treatment name or ID..." style="min-width:220px;">
+                    <select id="patient-treat-dept" class="form-control" style="min-width:190px;">
+                        <option value="">All 8 Departments</option>
+                        <option value="services">Additional OPD Services Only</option>
+                    </select>
+                </div>
+            </div>
+            <div class="catalog-grid mb-2" id="patient-catalog-grid"></div>
+            <h3 style="font-size:0.98rem;margin:0.85rem 0 0.55rem;">Additional OPD Services</h3>
+            <div class="services-grid" id="patient-services-grid"></div>
         </section>
 
         <section class="card mb-3" id="patient-history-panel" style="display:none;">
@@ -158,7 +196,7 @@
                         <tr>
                             <th>Patient ID</th>
                             <th>Visit Date</th>
-                            <th>Department</th>
+                            <th>Department &amp; Treatment</th>
                             <th>Doctor</th>
                             <th>Arrival / Exit</th>
                             <th>Ahead</th>

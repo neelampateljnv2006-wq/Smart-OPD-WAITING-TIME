@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laboratory Management — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>OPD Laboratory Requests, Sample Tracking &amp; Reports</h1>
+                <p>Order diagnostic tests, track specimen collection &amp; processing, upload lab reports, and verify results prior to patient release.</p>
+            </div>
+            <span class="badge badge-teal">Doctor Verification Gate Active</span>
+        </div>
+
+        <section class="grid-4 mb-3">
+            <div class="kpi-card">
+                <div class="kpi-label">Lab Requests</div>
+                <div class="kpi-value" id="lab-kpi-total">0</div>
+                <div class="kpi-sub">Total tracked orders</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Sample / Processing</div>
+                <div class="kpi-value" id="lab-kpi-pending" style="color:var(--amber-700);">0</div>
+                <div class="kpi-sub">Requested &rarr; Processing</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Awaiting Doctor Sign-Off</div>
+                <div class="kpi-value" id="lab-kpi-verify" style="color:var(--cyan-500);">0</div>
+                <div class="kpi-sub">Completed by Lab Tech</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Released Reports</div>
+                <div class="kpi-value" id="lab-kpi-released" style="color:var(--green-700);">0</div>
+                <div class="kpi-sub">Available to patient</div>
+            </div>
+        </section>
+
+        {% if session.get('role') in ('doctor', 'admin', 'lab_tech') %}
+        <div class="grid-2 mb-3">
+            <!-- Order Lab Request -->
+            <section class="card">
+                <div class="card-header">
+                    <h2>Generate Lab Test Request</h2>
+                    <span class="badge badge-blue">Linked to Patient &amp; Billing</span>
+                </div>
+                <form id="lab-order-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="lo-pid">Patient Unique ID</label>
+                            <input type="text" id="lo-pid" class="form-control" placeholder="e.g. OPD-UID-4001 or P1000" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="lo-test">Diagnostic Test</label>
+                            <select id="lo-test" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="lo-doctor">Ordering Doctor</label>
+                            <select id="lo-doctor" class="form-control"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="lo-priority">Priority</label>
+                            <select id="lo-priority" class="form-control">
+                                <option value="Routine">Routine</option>
+                                <option value="Urgent">Urgent</option>
+                                <option value="STAT">STAT</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="lo-consult">Consultation ID (Optional)</label>
+                            <input type="number" id="lo-consult" class="form-control" min="1" placeholder="e.g. 1">
+                        </div>
+                        <div class="form-group">
+                            <label for="lo-notes">Clinical Instructions</label>
+                            <input type="text" id="lo-notes" class="form-control" placeholder="e.g. Fasting sample required">
+                        </div>
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <span id="lo-feedback" style="font-size:0.86rem;"></span>
+                        <button type="submit" class="btn btn-primary">Create Lab Request</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Upload Report Card (Staff) -->
+            <section class="card">
+                <div class="card-header">
+                    <h2>Upload Laboratory Report &amp; Findings</h2>
+                    <span class="badge badge-amber">Lab Tech / Doctor</span>
+                </div>
+                <form id="lab-upload-form">
+                    <div class="form-grid">
+                        <div class="form-group" style="grid-column:1 / -1;">
+                            <label for="lu-req-id">Select Pending / Completed Lab Request</label>
+                            <select id="lu-req-id" class="form-control" required></select>
+                        </div>
+                        <div class="form-group" style="grid-column:1 / -1;">
+                            <label for="lu-summary">Result Summary / Clinical Values</label>
+                            <textarea id="lu-summary" class="form-control" rows="2" placeholder="e.g. Hb 13.8 g/dL, WBC 7,200/uL — within reference range" required></textarea>
+                        </div>
+                        <div class="form-group" style="grid-column:1 / -1;">
+                            <label for="lu-file">Attach Report File (PDF, PNG, JPG, TXT)</label>
+                            <input type="file" id="lu-file" class="form-control" accept=".pdf,.png,.jpg,.jpeg,.txt" required>
+                        </div>
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <span id="lu-feedback" style="font-size:0.86rem;"></span>
+                        <button type="submit" class="btn btn-secondary">Upload Report</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+        {% endif %}
+
+        {% if session.get('role') in ('lab_tech', 'admin') %}
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Add New Diagnostic Test to Lab Catalog</h2>
+            </div>
+            <form id="lab-new-test-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="lt-name">Test Name</label>
+                        <input type="text" id="lt-name" class="form-control" placeholder="e.g. Serum Vitamin D (25-OH)" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="lt-cat">Category</label>
+                        <select id="lt-cat" class="form-control">
+                            <option>Hematology</option><option>Biochemistry</option><option>Endocrinology</option>
+                            <option>Microbiology</option><option>Radiology</option><option>Cardiology</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="lt-sample">Sample Type</label>
+                        <input type="text" id="lt-sample" class="form-control" placeholder="e.g. Serum" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="lt-tat">Turnaround (Hours)</label>
+                        <input type="number" id="lt-tat" class="form-control" min="1" value="4">
+                    </div>
+                    <div class="form-group">
+                        <label for="lt-fee">Fee (&#8377;)</label>
+                        <input type="number" id="lt-fee" class="form-control" min="0" step="10" value="450">
+                    </div>
+                    <div class="form-group">
+                        <label for="lt-range">Normal Reference Range</label>
+                        <input type="text" id="lt-range" class="form-control" placeholder="e.g. 30 - 100 ng/mL">
+                    </div>
+                </div>
+                <div class="mt-2 flex-between">
+                    <span id="lt-feedback" style="font-size:0.86rem;"></span>
+                    <button type="submit" class="btn btn-primary btn-sm">Add Lab Test</button>
+                </div>
+            </form>
+        </section>
+        {% endif %}
+
+        <!-- Lab Requests Tracking Table -->
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>{% if session.get('role') == 'patient' %}My Laboratory Test Requests &amp; Released Reports{% else %}Laboratory Requests &amp; Sample Workflow{% endif %}</h2>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <input type="text" id="lab-search" class="form-control" placeholder="Search ref, test, patient...">
+                    <select id="lab-status-filter" class="form-control">
+                        <option value="">All Statuses</option>
+                        <option>Requested</option>
+                        <option>Sample Collected</option>
+                        <option>Processing</option>
+                        <option>Completed</option>
+                        <option>Report Verified</option>
+                        <option>Report Released</option>
+                    </select>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Request Ref</th>
+                            <th>Patient &amp; Doctor</th>
+                            <th>Test &amp; Sample</th>
+                            <th>Priority / Fee</th>
+                            <th>Status</th>
+                            <th>Findings &amp; Report</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="lab-req-tbody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Available Diagnostic Catalog -->
+        <section class="card">
+            <div class="card-header">
+                <h2>Hospital Diagnostic Test Directory</h2>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Test ID</th>
+                            <th>Test Name</th>
+                            <th>Category</th>
+                            <th>Sample Type</th>
+                            <th>TAT</th>
+                            <th>Fee (&#8377;)</th>
+                            <th>Normal Range</th>
+                        </tr>
+                    </thead>
+                    <tbody id="lab-tests-tbody"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script>
+        window.SMART_OPD_ROLE = {{ (session.get('role') or '') | tojson }};
+    </script>
+    <script src="/static/js/laboratory.js"></script>
+</body>
+</html>

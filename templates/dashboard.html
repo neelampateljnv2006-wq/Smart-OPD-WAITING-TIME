@@ -27,32 +27,66 @@
                 <div class="kpi-label">Total OPD Patients</div>
                 <div class="kpi-value" id="kpi-total-patients">—</div>
                 <div class="kpi-sub">Stored in SQLite</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Average Waiting Time</div>
                 <div class="kpi-value" id="kpi-avg-wait">—</div>
                 <div class="kpi-sub">Check-in to doctor entry</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Total Doctors</div>
                 <div class="kpi-value" id="kpi-total-doctors">—</div>
                 <div class="kpi-sub">Across all departments</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Available Doctors</div>
                 <div class="kpi-value" id="kpi-avail-doctors">—</div>
                 <div class="kpi-sub">Active / on-duty now</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Total Departments</div>
                 <div class="kpi-value" id="kpi-total-depts">—</div>
                 <div class="kpi-sub">Clinical specialties</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Avg Consultation</div>
                 <div class="kpi-value" id="kpi-avg-consult">—</div>
                 <div class="kpi-sub">Doctor service duration</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
             </div>
+        </section>
+
+        <!-- Integrated OPD Modules Overview -->
+        <section class="grid-4 mb-3">
+            <a href="/appointments.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">OPD Appointments</div>
+                <div class="kpi-value" id="mod-kpi-appts">0</div>
+                <div class="kpi-sub" id="mod-sub-appts">Upcoming scheduled &amp; confirmed</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="/billing.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">OPD Revenue Collected</div>
+                <div class="kpi-value" id="mod-kpi-billing">&#8377;0</div>
+                <div class="kpi-sub" id="mod-sub-billing">Pending dues tracked in SQLite</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="/pharmacy.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">Pharmacy Formulary</div>
+                <div class="kpi-value" id="mod-kpi-pharmacy">0</div>
+                <div class="kpi-sub" id="mod-sub-pharmacy">Low stock &amp; expiry monitoring</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="/laboratory.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">Laboratory Requests</div>
+                <div class="kpi-value" id="mod-kpi-labs">0</div>
+                <div class="kpi-sub" id="mod-sub-labs">Pending &amp; released reports</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
         </section>
 
         <section class="grid-2 mb-3">
@@ -116,7 +150,7 @@
                         <tr>
                             <th>Patient ID</th>
                             <th>Visit Date</th>
-                            <th>Department</th>
+                            <th>Department &amp; Treatment</th>
                             <th>Doctor</th>
                             <th>Channel</th>
                             <th>Check-in</th>
@@ -128,6 +162,16 @@
                     </thead>
                     <tbody id="recent-records-body"></tbody>
                 </table>
+            </div>
+        </section>
+
+        <section class="card mt-3">
+            <div class="card-header">
+                <h2>OPD Treatments &amp; Services Utilization (SQLite Live)</h2>
+                <span class="badge badge-teal" id="dash-treatment-count-badge">8 Departments &middot; 51 Treatments &middot; 9 Services</span>
+            </div>
+            <div id="dash-treatment-summary" style="color:var(--ink-600);font-size:0.9rem;">
+                Loading selected treatment statistics...
             </div>
         </section>
     </main>

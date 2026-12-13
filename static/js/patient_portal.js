@@ -89,25 +89,48 @@ async function loadMyRecords() {
         const tbody = document.getElementById("my-visits-body");
         if (!visits.length) {
             tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--ink-500);">No outpatient visits recorded for ${escapeHtml(a.unique_id)} yet.</td></tr>`;
-            return;
+        } else {
+            tbody.innerHTML = visits.map((v) => `
+                <tr>
+                    <td><strong>${escapeHtml(v.visit_date)}</strong></td>
+                    <td>${escapeHtml(v.shift)}</td>
+                    <td>${escapeHtml(v.department)}</td>
+                    <td>${escapeHtml(v.doctor_name)}</td>
+                    <td>${escapeHtml(v.checkin_time)}</td>
+                    <td>${escapeHtml(v.exit_time || "In OPD")}</td>
+                    <td>${v.total_wait_mins !== null ? `${v.total_wait_mins} min` : "Waiting"}</td>
+                    <td>${v.consultation_duration_mins !== null ? `${v.consultation_duration_mins} min` : "—"}</td>
+                    <td>
+                        <span class="badge ${v.patient_status === "Discharged" ? "badge-low" : (v.patient_status === "Cancelled" ? "badge-muted" : "badge-moderate")}">
+                            ${escapeHtml(v.patient_status || v.queue_status)}
+                        </span>
+                    </td>
+                </tr>
+            `).join("");
         }
-        tbody.innerHTML = visits.map((v) => `
-            <tr>
-                <td><strong>${escapeHtml(v.visit_date)}</strong></td>
-                <td>${escapeHtml(v.shift)}</td>
-                <td>${escapeHtml(v.department)}</td>
-                <td>${escapeHtml(v.doctor_name)}</td>
-                <td>${escapeHtml(v.checkin_time)}</td>
-                <td>${escapeHtml(v.exit_time || "In OPD")}</td>
-                <td>${v.total_wait_mins !== null ? `${v.total_wait_mins} min` : "Waiting"}</td>
-                <td>${v.consultation_duration_mins !== null ? `${v.consultation_duration_mins} min` : "—"}</td>
-                <td>
-                    <span class="badge ${v.patient_status === "Discharged" ? "badge-low" : (v.patient_status === "Cancelled" ? "badge-muted" : "badge-moderate")}">
-                        ${escapeHtml(v.patient_status || v.queue_status)}
-                    </span>
-                </td>
-            </tr>
-        `).join("");
+
+        // Load own counts for integrated care modules
+        Promise.allSettled([
+            apiGet("/api/appointments"),
+            apiGet("/api/laboratory/requests"),
+            apiGet("/api/billing/invoices"),
+        ]).then(([apRes, lbRes, biRes]) => {
+            if (apRes.status === "fulfilled") {
+                const activeAppts = (apRes.value.appointments || []).filter((x) => !["Cancelled", "Completed", "No Show"].includes(x.status)).length;
+                const el = document.getElementById("pt-mod-appts");
+                if (el) el.textContent = activeAppts;
+            }
+            if (lbRes.status === "fulfilled") {
+                const relLabs = (lbRes.value.requests || []).filter((x) => x.status === "Report Released").length;
+                const el = document.getElementById("pt-mod-labs");
+                if (el) el.textContent = relLabs;
+            }
+            if (biRes.status === "fulfilled") {
+                const invCount = (biRes.value.invoices || []).length;
+                const el = document.getElementById("pt-mod-bills");
+                if (el) el.textContent = invCount;
+            }
+        });
     } catch (err) {
         if (err.status === 401) {
             window.location.href = "/auth.html?mode=patient";

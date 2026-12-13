@@ -1,5 +1,39 @@
 /* Shared Vanilla JS helpers for Smart OPD */
 
+function getCsrfToken() {
+    if (window.SMART_OPD_CSRF) return window.SMART_OPD_CSRF;
+    const m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute("content") : "";
+}
+
+// Automatically attach CSRF token & same-origin credentials to all state-changing fetch calls (including multipart uploads)
+(function installCsrfFetchInterceptor() {
+    const origFetch = window.fetch;
+    if (typeof origFetch !== "function") return;
+    window.fetch = async function (input, init) {
+        const opts = Object.assign({}, init || {});
+        const method = String(opts.method || "GET").toUpperCase();
+        const urlStr = typeof input === "string" ? input : (input && input.url) || "";
+        const isSameOrigin = urlStr.startsWith("/") || urlStr.startsWith(window.location.origin);
+        if (isSameOrigin && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+            if (!getCsrfToken()) {
+                try {
+                    const tokRes = await origFetch("/api/auth/csrf-token", { credentials: "same-origin" });
+                    const tokJson = await tokRes.json();
+                    if (tokJson && tokJson.csrf_token) window.SMART_OPD_CSRF = tokJson.csrf_token;
+                } catch { /* handled by backend CSRF check */ }
+            }
+            const headers = new Headers(opts.headers || {});
+            if (!headers.has("X-CSRF-Token") && getCsrfToken()) {
+                headers.set("X-CSRF-Token", getCsrfToken());
+            }
+            opts.headers = headers;
+            opts.credentials = opts.credentials || "same-origin";
+        }
+        return origFetch.call(window, input, opts);
+    };
+})();
+
 const DEPT_COLORS = {
     "Cardiology": "#0f766e",
     "Dermatology": "#2563eb",
@@ -109,6 +143,29 @@ async function signOutUser() {
     }
 }
 
+function toggleMobileSidebar(forceState) {
+    const sb = document.getElementById("app-sidebar");
+    const bd = document.getElementById("sidebar-backdrop");
+    if (!sb || !bd) return;
+    const open = forceState !== undefined ? Boolean(forceState) : !sb.classList.contains("open");
+    sb.classList.toggle("open", open);
+    bd.classList.toggle("open", open);
+}
+
+function updateTopbarClock() {
+    const el = document.getElementById("topbar-clock");
+    if (!el) return;
+    const now = new Date();
+    el.textContent = now.toLocaleString([], {
+        weekday: "short",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+    });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     const current = window.location.pathname.split("/").pop() || "index.html";
     document.querySelectorAll(".nav-links a").forEach((a) => {
@@ -118,5 +175,7 @@ document.addEventListener("DOMContentLoaded", () => {
             a.classList.add("active");
         }
     });
+    updateTopbarClock();
+    window.setInterval(updateTopbarClock, 30000);
     updateNavMatlabStatus();
 });

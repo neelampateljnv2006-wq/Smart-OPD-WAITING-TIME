@@ -23,6 +23,18 @@ async function loadDashboard() {
         document.getElementById("kpi-total-depts").textContent = k.total_departments;
         document.getElementById("kpi-avg-consult").textContent = `${k.avg_consult_duration} min`;
 
+        const m = data.hospital_modules || {};
+        if (document.getElementById("mod-kpi-appts")) {
+            document.getElementById("mod-kpi-appts").textContent = m.upcoming_appts ?? 0;
+            document.getElementById("mod-sub-appts").textContent = `${m.confirmed_appts ?? 0} confirmed · ${m.total_appts ?? 0} total`;
+            document.getElementById("mod-kpi-billing").textContent = `₹${Number(m.billing_collected || 0).toLocaleString()}`;
+            document.getElementById("mod-sub-billing").textContent = `₹${Number(m.billing_pending || 0).toLocaleString()} pending · ${m.total_invoices ?? 0} invoices`;
+            document.getElementById("mod-kpi-pharmacy").textContent = m.total_medicines ?? 0;
+            document.getElementById("mod-sub-pharmacy").textContent = `${m.pharmacy_low_stock ?? 0} low stock alerts`;
+            document.getElementById("mod-kpi-labs").textContent = m.pending_labs ?? 0;
+            document.getElementById("mod-sub-labs").textContent = `${m.released_labs ?? 0} released · ${m.total_labs ?? 0} total`;
+        }
+
         // Department-wise load bars (Pure HTML/CSS)
         const barsEl = document.getElementById("dept-load-bars");
         const maxCount = Math.max(...data.department_load.map((d) => d.patient_count), 1);
@@ -67,7 +79,10 @@ async function loadDashboard() {
             <tr class="${Number(r.total_wait_mins) >= 60 ? "row-delay" : ""}">
                 <td><strong>${escapeHtml(r.patient_id)}</strong></td>
                 <td>${escapeHtml(r.visit_date)}</td>
-                <td>${escapeHtml(r.department)}</td>
+                <td>
+                    <strong>${escapeHtml(r.department)}</strong>
+                    ${r.treatment_name ? `<div style="margin-top:0.15rem;"><span class="treatment-id-pill">${escapeHtml(r.treatment_id || "OPD")}</span> <span style="font-size:0.75rem;">${escapeHtml(r.treatment_name)}</span></div>` : ""}
+                </td>
                 <td>${escapeHtml(r.doctor_name)} <span style="color:var(--ink-400);font-size:0.8em;">(${escapeHtml(r.doctor_id)})</span></td>
                 <td>${escapeHtml(r.registration_type)}</td>
                 <td>${escapeHtml(r.checkin_time)}</td>
@@ -77,6 +92,25 @@ async function loadDashboard() {
                 <td>${sourceBadge(r.data_source, 0)}</td>
             </tr>
         `).join("");
+
+        const treatBox = document.getElementById("dash-treatment-summary");
+        if (treatBox) {
+            const tb = data.treatment_breakdown || [];
+            if (!tb.length) {
+                treatBox.innerHTML = `No specific treatments recorded on visits yet. Select a treatment during patient registration or queue check-in to track treatment utilization here.`;
+            } else {
+                treatBox.innerHTML = `<div class="grid-4">${tb.map((t) => `
+                    <div style="padding:0.75rem;border:1px solid var(--border);border-radius:10px;background:#f8fcff;">
+                        <div class="flex-between">
+                            <span class="treatment-id-pill">${escapeHtml(t.treatment_id || "OPD")}</span>
+                            <span class="badge badge-info">${t.visit_count} visit(s)</span>
+                        </div>
+                        <div style="font-weight:700;color:var(--ink-900);margin-top:0.35rem;font-size:0.88rem;">${escapeHtml(t.treatment_name)}</div>
+                        <div style="font-size:0.76rem;color:var(--ink-500);">${escapeHtml(t.department)}</div>
+                    </div>
+                `).join("")}</div>`;
+            }
+        }
     } catch (err) {
         console.error(err);
     }

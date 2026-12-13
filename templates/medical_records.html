@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Patient Medical History — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Digital Patient Medical History (EMR)</h1>
+                <p>Unified patient demographics, allergies, chronic conditions, chronological consultations, prescriptions &amp; permitted reports.</p>
+            </div>
+            <div style="display:flex;gap:0.55rem;flex-wrap:wrap;">
+                <span class="badge badge-teal">Session &amp; Consent Protected</span>
+                {% if session.get('role') in ('doctor', 'admin', 'receptionist') %}
+                    <a href="/appointments.html" class="btn btn-secondary btn-sm">Appointments</a>
+                    <a href="/queue.html" class="btn btn-primary btn-sm">Live Queue</a>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if session.get('role') in ('doctor', 'admin', 'receptionist') %}
+        <!-- Staff Patient Search Directory -->
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Find Patient Medical Record</h2>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <input type="text" id="mr-search-input" class="form-control" placeholder="Search by Unique ID or Name (e.g. P1000, OPD-UID)" style="min-width:260px;">
+                    <button type="button" id="mr-search-btn" class="btn btn-primary btn-sm">Search</button>
+                </div>
+            </div>
+            <div id="mr-search-results" style="display:flex;gap:0.55rem;flex-wrap:wrap;"></div>
+        </section>
+        {% endif %}
+
+        <!-- Active Patient Profile Header & Allergies/Conditions -->
+        <section class="grid-2 mb-3" style="align-items:start;">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h2 id="mr-patient-title">Select a Patient Profile</h2>
+                        <span id="mr-patient-meta" style="font-size:0.84rem;color:var(--ink-600);">—</span>
+                    </div>
+                    <span class="badge badge-info" id="mr-consent-badge">Consent: —</span>
+                </div>
+                <form id="mr-profile-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="mp-phone">Contact Phone</label>
+                            <input type="text" id="mp-phone" class="form-control" placeholder="+91-98...">
+                        </div>
+                        <div class="form-group">
+                            <label for="mp-email">Email Address</label>
+                            <input type="email" id="mp-email" class="form-control" placeholder="patient@example.com">
+                        </div>
+                        <div class="form-group">
+                            <label for="mp-age">Age (Years)</label>
+                            <input type="number" id="mp-age" class="form-control" min="0" max="125">
+                        </div>
+                        <div class="form-group">
+                            <label for="mp-dob">Date of Birth</label>
+                            <input type="date" id="mp-dob" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="mp-blood">Blood Group</label>
+                            <select id="mp-blood" class="form-control">
+                                <option value="">Not Set</option>
+                                <option>O+</option><option>O-</option><option>A+</option><option>A-</option>
+                                <option>B+</option><option>B-</option><option>AB+</option><option>AB-</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="mp-emerg">Emergency Contact</label>
+                            <input type="text" id="mp-emerg" class="form-control" placeholder="Name & phone">
+                        </div>
+                        <div class="form-group">
+                            <label for="mp-allergies">Recorded Allergies</label>
+                            <input type="text" id="mp-allergies" class="form-control" placeholder="e.g. Penicillin, Peanuts, None Recorded" {% if session.get('role') == 'patient' %}disabled{% endif %}>
+                        </div>
+                        <div class="form-group">
+                            <label for="mp-conditions">Existing Medical Conditions</label>
+                            <input type="text" id="mp-conditions" class="form-control" placeholder="e.g. Type 2 Diabetes, Hypertension" {% if session.get('role') == 'patient' %}disabled{% endif %}>
+                        </div>
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <button type="submit" class="btn btn-primary btn-sm">Save Patient Profile</button>
+                        <span id="mp-feedback" style="font-size:0.86rem;"></span>
+                    </div>
+                </form>
+            </div>
+
+            {% if session.get('role') in ('doctor', 'admin') %}
+            <!-- Add New Consultation & Prescription Form (Doctor / Admin Only) -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Add Consultation &amp; Prescription</h2>
+                    <span class="badge badge-teal">Links directly to Pharmacy</span>
+                </div>
+                <form id="mr-consult-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="mc-complaint">Chief Complaint</label>
+                            <input type="text" id="mc-complaint" class="form-control" placeholder="e.g. Fever & persistent cough">
+                        </div>
+                        <div class="form-group">
+                            <label for="mc-diagnosis">Clinical Diagnosis</label>
+                            <input type="text" id="mc-diagnosis" class="form-control" placeholder="e.g. Acute Viral Bronchitis" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="mc-followup">Follow-Up Date (optional)</label>
+                            <input type="date" id="mc-followup" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="mc-notes">Doctor Consultation Notes</label>
+                            <input type="text" id="mc-notes" class="form-control" placeholder="Hydration, vitals review & next steps">
+                        </div>
+                    </div>
+                    <div style="margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid var(--border);">
+                        <strong style="font-size:0.85rem;color:var(--ink-900);">Optional Prescription Item (Approved for Pharmacy Dispensing):</strong>
+                        <div class="form-grid mt-1">
+                            <div class="form-group">
+                                <label for="rx-med-name">Medicine Name</label>
+                                <input type="text" id="rx-med-name" class="form-control" placeholder="e.g. Paracetamol 500mg">
+                            </div>
+                            <div class="form-group">
+                                <label for="rx-dosage">Dosage / Frequency</label>
+                                <input type="text" id="rx-dosage" class="form-control" value="1 tab · Twice Daily">
+                            </div>
+                            <div class="form-group">
+                                <label for="rx-qty">Quantity</label>
+                                <input type="number" id="rx-qty" class="form-control" min="1" max="180" value="10">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-2 flex-between">
+                        <button type="submit" class="btn btn-primary btn-sm">Save Consultation &amp; Approve Rx</button>
+                        <span id="mc-feedback" style="font-size:0.86rem;"></span>
+                    </div>
+                </form>
+            </div>
+            {% else %}
+            <div class="card">
+                <div class="card-header">
+                    <h2>Medical Record Summary &amp; Privacy</h2>
+                    <span class="badge badge-low">Strict ID Isolation</span>
+                </div>
+                <p style="font-size:0.9rem;color:var(--ink-600);">
+                    You are viewing your private outpatient history linked to your Unique ID. Allergies, diagnoses, prescriptions, and uploaded or laboratory reports remain strictly protected.
+                </p>
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Uploaded Medical Reports + File Upload (Staff Upload, Patient Downloads Permitted Reports) -->
+        <section class="grid-2 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Medical Reports &amp; Files</h2>
+                    <span class="badge badge-info">Permitted Downloads</span>
+                </div>
+                {% if session.get('role') in ('doctor', 'admin', 'lab_tech', 'receptionist') %}
+                <form id="mr-upload-form" class="form-grid mb-2" style="align-items:end;padding-bottom:0.85rem;border-bottom:1px solid var(--border);">
+                    <div class="form-group">
+                        <label for="rep-title">Report Title</label>
+                        <input type="text" id="rep-title" class="form-control" placeholder="e.g. ECG Tracing PDF" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="rep-type">Report Type</label>
+                        <select id="rep-type" class="form-control">
+                            <option>Consultation Summary</option>
+                            <option>Diagnostic Scan</option>
+                            <option>Discharge Summary</option>
+                            <option>Outside Report</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="rep-file">Report File (.pdf/.png/.jpg/.txt)</label>
+                        <input type="file" id="rep-file" class="form-control" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Upload Report</button>
+                </form>
+                <div id="rep-feedback" class="mb-2" style="font-size:0.85rem;"></div>
+                {% endif %}
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Ref</th><th>Title &amp; Type</th><th>Date</th><th>Action</th></tr></thead>
+                        <tbody id="mr-reports-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>Released Laboratory Reports &amp; Requests</h2>
+                    <span class="badge badge-teal">Connected to Lab Module</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Request ID</th><th>Test</th><th>Status</th><th>Result / Report</th></tr></thead>
+                        <tbody id="mr-labs-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Consultation Notes & Prescriptions + Chronological Visit History -->
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Consultations, Diagnoses, Prescriptions &amp; Follow-Up History</h2>
+                <span class="badge badge-info">Chronological Timeline</span>
+            </div>
+            <div class="table-wrap mb-2">
+                <table>
+                    <thead><tr><th>Ref &amp; Date</th><th>Doctor &amp; Dept</th><th>Diagnosis &amp; Notes</th><th>Follow-Up</th></tr></thead>
+                    <tbody id="mr-consults-body"></tbody>
+                </table>
+            </div>
+            <h3 style="font-size:0.98rem;margin:0.85rem 0 0.5rem;">Prescriptions</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Rx Ref</th><th>Doctor</th><th>Medications</th><th>Status</th></tr></thead>
+                    <tbody id="mr-rx-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>Chronological OPD Visits &amp; Appointments</h2>
+                <span class="badge badge-muted">Shared OPD History</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Date</th><th>Department &amp; Treatment</th><th>Doctor</th><th>Check-In / Exit</th><th>Total Wait</th><th>Status</th></tr></thead>
+                    <tbody id="mr-visits-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script>
+        window.SMART_OPD_USER = {{ {'role': session.get('role') or '', 'unique_id': session.get('unique_id') or ''} | tojson }};
+    </script>
+    <script src="/static/js/medical_records.js"></script>
+</body>
+</html>
