@@ -58,6 +58,93 @@
             </div>
         </section>
 
+        <!-- Automated MATLAB-Derived Predictive Analytics (Real-Time Database Inference + Smart Cache) -->
+        <section class="card mb-3" id="predictive-analytics-section">
+            <div class="card-header" style="gap:0.75rem;flex-wrap:wrap;">
+                <div>
+                    <h2>Automated OPD Predictive Analytics (Live Database Forecasting)</h2>
+                    <span style="font-size:0.84rem;color:var(--ink-500);">Automatic prediction updates synced with SQLite/PostgreSQL arrivals, queue shifts, and appointments using pre-trained causal weights.</span>
+                </div>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+                    <span class="badge badge-info" id="pa-model-status">Loading Model...</span>
+                    <span class="badge badge-teal" id="pa-freshness-badge">Checking Freshness...</span>
+                    <span style="font-size:0.78rem;color:var(--ink-500);">Updated: <strong id="pa-last-updated">—</strong></span>
+                    <button type="button" id="pa-refresh-btn" class="btn btn-secondary btn-sm">Refresh Predictions</button>
+                </div>
+            </div>
+
+            <div id="pa-status-banner" style="margin-top:0.65rem;"></div>
+
+            <div class="grid-4" style="margin-top:0.85rem;">
+                <div class="kpi-card">
+                    <div class="kpi-label">Predicted Daily OPD Count</div>
+                    <div class="kpi-value" id="pa-kpi-daily-val">—</div>
+                    <div class="kpi-sub" id="pa-kpi-daily-sub">Horizon: Next OPD Day · Unit: patients/day</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Predicted Avg Waiting Time</div>
+                    <div class="kpi-value" id="pa-kpi-wait-val">—</div>
+                    <div class="kpi-sub" id="pa-kpi-wait-sub">Horizon: Active Shift · Unit: minutes</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Prediction Engine</div>
+                    <div class="kpi-value" style="font-size:1.15rem;line-height:1.35;" id="pa-kpi-engine">—</div>
+                    <div class="kpi-sub" id="pa-kpi-records">Source records: —</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Active Model Accuracy (R²)</div>
+                    <div class="kpi-value" id="pa-kpi-r2">—</div>
+                    <div class="kpi-sub" id="pa-kpi-rmse">Holdout RMSE: —</div>
+                </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:1rem;">
+                <div style="min-width:0;max-width:100%;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.45rem;flex-wrap:wrap;">
+                        <h3 style="font-size:0.92rem;margin:0;">Department-Wise Predicted Workload &amp; Wait (Next 24h / Live)</h3>
+                        <span style="font-size:0.76rem;color:var(--ink-500);">Units: patients &amp; minutes</span>
+                    </div>
+                    <div style="height:260px;position:relative;width:100%;max-width:100%;overflow:hidden;"><canvas id="pa-dept-chart" style="max-width:100%;"></canvas></div>
+                </div>
+                <div style="min-width:0;max-width:100%;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.45rem;flex-wrap:wrap;">
+                        <h3 style="font-size:0.92rem;margin:0;">Actual vs Predicted OPD Trends</h3>
+                        <div style="display:flex;gap:0.35rem;">
+                            <button type="button" class="btn btn-secondary btn-sm pa-trend-toggle active" data-mode="wait">Wait (mins)</button>
+                            <button type="button" class="btn btn-secondary btn-sm pa-trend-toggle" data-mode="volume">Daily Patients</button>
+                        </div>
+                    </div>
+                    <div style="height:260px;position:relative;width:100%;max-width:100%;overflow:hidden;"><canvas id="pa-trend-chart" style="max-width:100%;"></canvas></div>
+                </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:1rem;">
+                <div class="table-wrap" style="min-width:0;max-width:100%;">
+                    <h3 style="font-size:0.92rem;margin:0 0 0.5rem;">Department Predicted Workload Forecast</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Department</th>
+                                <th>Active Queue</th>
+                                <th>Appointments</th>
+                                <th>Predicted Load</th>
+                                <th>Predicted Wait</th>
+                                <th>Level</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pa-dept-table-body">
+                            <tr><td colspan="6" style="text-align:center;color:var(--ink-500);">Loading forecasts...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="table-wrap" style="min-width:0;max-width:100%;">
+                    <h3 style="font-size:0.92rem;margin:0 0 0.5rem;">Verified Model Performance Metrics (Chronological Holdout)</h3>
+                    <div id="pa-metrics-body" style="font-size:0.9rem;color:var(--ink-600);">Loading evaluation metrics...</div>
+                </div>
+            </div>
+        </section>
+
         <section class="grid-2 mb-3">
             <div class="card">
                 <div class="card-header">
@@ -120,5 +207,6 @@
 
     {% include '_footer.html' %}
     <script src="/static/js/analytics.js"></script>
+    <script src="/static/js/predictive_analytics.js"></script>
 </body>
 </html>

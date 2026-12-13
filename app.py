@@ -86,6 +86,7 @@ from services.matlab_bridge import (
     predict_waiting_time_matlab,
     run_matlab_pipeline,
 )
+from services.predictive_analytics_service import get_predictive_analytics_payload
 from services.queue_service import (
     PRIORITY_RANK,
     VALID_DOCTOR_STATUSES,
@@ -2656,6 +2657,49 @@ def api_download_lab_report(req_id):
     record_audit_log(db, u["unique_id"], u["role"], "DOWNLOAD_LAB_REPORT", "lab_requests", req_row["request_ref"], req_row["patient_id"])
     db.commit()
     return _safe_send_upload(req_row["report_stored_filename"], req_row["report_original_filename"])
+
+
+@app.route("/api/predictive-analytics", methods=["GET"])
+@require_doctor_api
+def api_predictive_analytics():
+    force = str(request.args.get("refresh", "")).strip().lower() in ("1", "true", "yes")
+    try:
+        db = get_db()
+    except Exception:
+        resp = jsonify({
+            "configured": False,
+            "status": "db_unavailable",
+            "model_status": "Database Temporarily Unavailable",
+            "data_freshness": "Unavailable",
+            "error": "Database temporarily unavailable. Please retry shortly.",
+        })
+        resp.headers["Cache-Control"] = "no-store"
+        return resp, 503
+    payload, status = get_predictive_analytics_payload(db, force_refresh=force)
+    resp = jsonify(payload)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp, status
+
+
+@app.route("/api/predictive-analytics/refresh", methods=["POST"])
+@require_roles_api("admin", "doctor")
+def api_refresh_predictive_analytics():
+    try:
+        db = get_db()
+    except Exception:
+        resp = jsonify({
+            "configured": False,
+            "status": "db_unavailable",
+            "model_status": "Database Temporarily Unavailable",
+            "data_freshness": "Unavailable",
+            "error": "Database temporarily unavailable. Please retry shortly.",
+        })
+        resp.headers["Cache-Control"] = "no-store"
+        return resp, 503
+    payload, status = get_predictive_analytics_payload(db, force_refresh=True)
+    resp = jsonify(payload)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp, status
 
 
 @app.errorhandler(500)

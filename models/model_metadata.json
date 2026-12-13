@@ -1,0 +1,47 @@
+{
+  "format": "joblib-numpy-compatible-v1",
+  "sourceEngine": "Python/NumPy/Pandas/Joblib (MATLAB preprocess_opd + train_model parity)",
+  "bestModelName": "Ensemble Regression (LSBoost)",
+  "allMetrics": [
+    {
+      "modelName": "Linear Regression",
+      "MAE": 10.4157,
+      "MSE": 159.0812,
+      "RMSE": 12.6127,
+      "R2": 0.3774
+    },
+    {
+      "modelName": "Regression Tree",
+      "MAE": 9.091,
+      "MSE": 114.7095,
+      "RMSE": 10.7103,
+      "R2": 0.551
+    },
+    {
+      "modelName": "Random Forest (Bagged)",
+      "MAE": 8.8441,
+      "MSE": 108.2478,
+      "RMSE": 10.4042,
+      "R2": 0.5763
+    },
+    {
+      "modelName": "Ensemble Regression (LSBoost)",
+      "MAE": 8.8454,
+      "MSE": 107.3543,
+      "RMSE": 10.3612,
+      "R2": 0.5798
+    }
+  ],
+  "dailyVolumeMetrics": {
+    "modelName": "Daily Volume Trend Linear",
+    "MAE": 2.657,
+    "MSE": 14.7999,
+    "RMSE": 3.8471,
+    "R2": -0.0718
+  },
+  "trainSize": 2039,
+  "testSize": 510,
+  "totalSourceRows": 2549,
+  "splitDate": "2024-05-25",
+  "trainedAt": "2026-12-13 19:50:15"
+}
