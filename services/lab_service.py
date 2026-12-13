@@ -10,6 +10,11 @@ from werkzeug.utils import secure_filename
 import config
 from db.database import DB_INTEGRITY_ERRORS
 from services.auth_service import record_audit_log
+from services.storage_service import (
+    StorageBackendError,
+    StorageConfigurationError,
+    save_report_bytes,
+)
 
 ALLOWED_LAB_EXTS = {"pdf", "png", "jpg", "jpeg", "txt"}
 
@@ -288,9 +293,20 @@ def upload_lab_report(conn: sqlite3.Connection, req_id: int, file_storage, resul
     if ext not in ALLOWED_LAB_EXTS:
         return None, (f"Unsupported file type '.{ext}'. Allowed: PDF, PNG, JPG, TXT.", 400)
 
-    os.makedirs(config.UPLOADS_DIR, exist_ok=True)
+    raw_bytes = file_storage.read()
+    if not raw_bytes:
+        return None, ("Uploaded laboratory file is empty.", 400)
+
     stored_name = f"LAB_{req['request_ref']}_{secrets.token_hex(5)}.{ext}"
-    file_storage.save(os.path.join(config.UPLOADS_DIR, stored_name))
+    try:
+        stored_ref = save_report_bytes(
+            "lab_reports",
+            stored_name,
+            raw_bytes,
+            getattr(file_storage, "mimetype", None),
+        )
+    except (StorageConfigurationError, StorageBackendError) as exc:
+        return None, (str(exc), 503)
 
     new_status = req["status"]
     comp_at = req["completed_at"]
@@ -306,7 +322,7 @@ def upload_lab_report(conn: sqlite3.Connection, req_id: int, file_storage, resul
             status = ?, completed_at = ?, updated_at = datetime('now')
         WHERE id = ?
         """,
-        (orig_name, stored_name, actor_uid, (result_summary or "").strip(), new_status, comp_at, req_id),
+        (orig_name, stored_ref, actor_uid, (result_summary or "").strip(), new_status, comp_at, req_id),
     )
     record_audit_log(conn, actor_uid, actor_role, "UPLOAD_LAB_REPORT", "lab_requests", req["request_ref"], orig_name)
     conn.commit()

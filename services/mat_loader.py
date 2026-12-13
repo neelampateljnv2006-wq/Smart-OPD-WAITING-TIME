@@ -12,12 +12,14 @@ import numpy as np
 import config
 
 _MAT_CACHE = {
+    "path": None,
     "mtime": None,
     "bundle": None,
 }
 
 
 def clear_mat_cache():
+    _MAT_CACHE["path"] = None
     _MAT_CACHE["mtime"] = None
     _MAT_CACHE["bundle"] = None
 
@@ -86,7 +88,12 @@ def _extract_metrics_scipy(raw_metrics) -> list:
 
 
 def _load_v7_scipy(mat_path: str) -> dict:
-    from scipy.io import loadmat
+    try:
+        from scipy.io import loadmat
+    except ImportError as exc:
+        raise RuntimeError(
+            "SciPy is not installed in this ultra-light serverless runtime; falling back to validated Joblib model."
+        ) from exc
 
     mat = loadmat(mat_path, squeeze_me=True, struct_as_record=False)
     cat_maps_raw = mat.get("catMaps")
@@ -339,31 +346,42 @@ def _calibrate_mat_weights(bundle: dict) -> dict:
     return None
 
 
-def load_mat_bundle() -> dict:
+def load_mat_bundle(mat_path: str = None) -> dict:
     """Load and cache smart_opd_model.mat if present on disk."""
-    mat_path = config.MATLAB_MODEL_MAT
-    if not os.path.isfile(mat_path):
+    target_path = mat_path or config.MATLAB_MODEL_MAT
+    if not target_path or not os.path.isfile(target_path):
         clear_mat_cache()
         return None
 
-    mtime = os.path.getmtime(mat_path)
-    if _MAT_CACHE["bundle"] is not None and _MAT_CACHE["mtime"] == mtime:
+    mtime = os.path.getmtime(target_path)
+    if (
+        _MAT_CACHE["bundle"] is not None
+        and _MAT_CACHE["mtime"] == mtime
+        and _MAT_CACHE["path"] == target_path
+    ):
         return _MAT_CACHE["bundle"]
 
     try:
-        bundle = _load_v7_scipy(mat_path)
+        bundle = _load_v7_scipy(target_path)
     except NotImplementedError:
-        bundle = _load_v73_h5py(mat_path)
+        try:
+            bundle = _load_v73_h5py(target_path)
+        except ImportError as exc:
+            raise RuntimeError(
+                "MATLAB v7.3 HDF5 .mat requires h5py, which is blocked on this host; "
+                "re-save smart_opd_model.mat in MATLAB using save(matPath, '-struct', 'modelBundle', '-v7')."
+            ) from exc
 
     bundle["calibrated_predictor"] = _calibrate_mat_weights(bundle)
+    _MAT_CACHE["path"] = target_path
     _MAT_CACHE["mtime"] = mtime
     _MAT_CACHE["bundle"] = bundle
     return bundle
 
 
-def predict_from_mat_bundle(payload: dict) -> dict:
+def predict_from_mat_bundle(payload: dict, mat_path: str = None) -> dict:
     """Run waiting-time prediction using the loaded smart_opd_model.mat bundle."""
-    bundle = load_mat_bundle()
+    bundle = load_mat_bundle(mat_path=mat_path)
     if bundle is None:
         raise FileNotFoundError("smart_opd_model.mat not found.")
 
@@ -378,7 +396,7 @@ def predict_from_mat_bundle(payload: dict) -> dict:
     dept_str = str(payload["department"]).strip()
     dept_idx = depts.index(dept_str) + 1 if dept_str in depts else 1
 
-    doc_str = str(payload["doctor_id"]).strip()
+    doc_str = str(payload.get("doctor_id") or payload.get("doctor_name") or "").strip()
     if doc_str.startswith("DOC-"):
         try:
             idx_num = int(doc_str.split("-")[1]) - 101

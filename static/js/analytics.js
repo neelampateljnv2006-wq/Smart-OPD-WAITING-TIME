@@ -84,21 +84,35 @@ async function loadAnalytics() {
         </div>
     `;
 
-    // MATLAB Model Metrics
+    // MATLAB / Validated Fallback Model Metrics
     const bestBadge = document.getElementById("best-model-badge");
     const mlBody = document.getElementById("ml-metrics-body");
-    if (ms.metrics && ms.metrics.models) {
-        bestBadge.textContent = `Best: ${ms.metrics.bestModelName}`;
+    const activeMatMetrics = (ms.metrics && ms.metrics.models) ? ms.metrics : null;
+    const activeFbMetrics = (!activeMatMetrics && ms.fallback_model_loaded && ms.fallback_metrics && ms.fallback_metrics.models)
+        ? ms.fallback_metrics
+        : null;
+    const shownMetrics = activeMatMetrics || activeFbMetrics;
+
+    if (shownMetrics) {
+        bestBadge.textContent = activeMatMetrics
+            ? `MATLAB Best: ${shownMetrics.bestModelName}`
+            : `Fallback Best: ${shownMetrics.bestModelName}`;
+        const noteHtml = activeFbMetrics
+            ? `<div style="font-size:0.82rem;color:var(--ink-600);margin-bottom:0.5rem;">
+                <strong>Primary MATLAB <code>smart_opd_model.mat</code> pending:</strong> showing validated Joblib fallback metrics (17 causal MATLAB-parity features).
+               </div>`
+            : "";
         mlBody.innerHTML = `
+            ${noteHtml}
             <div style="font-size:0.86rem;color:var(--ink-600);margin-bottom:0.75rem;">
-                Chronological Split: ${ms.metrics.trainSize} train / ${ms.metrics.testSize} test (from ${escapeHtml(ms.metrics.splitDate)})
+                Chronological Split: ${shownMetrics.trainSize} train / ${shownMetrics.testSize} test (from ${escapeHtml(shownMetrics.splitDate)})
             </div>
             <div class="table-wrap">
                 <table>
                     <thead><tr><th>Model</th><th>MAE</th><th>MSE</th><th>RMSE</th><th>R&sup2;</th></tr></thead>
                     <tbody>
-                        ${ms.metrics.models.map((m) => `
-                            <tr class="${m.modelName === ms.metrics.bestModelName ? "badge-teal" : ""}">
+                        ${shownMetrics.models.map((m) => `
+                            <tr class="${m.modelName === shownMetrics.bestModelName ? "badge-teal" : ""}">
                                 <td><strong>${escapeHtml(m.modelName)}</strong></td>
                                 <td>${m.MAE}</td>
                                 <td>${m.MSE}</td>
@@ -187,7 +201,7 @@ async function handleRunMatlabPipeline() {
             banner.insertAdjacentHTML("beforeend", `<div class="alert alert-success mt-1">${escapeHtml(res.message)}</div>`);
         }
         if (window.SmartOpdLive) {
-            await window.SmartOpdLive.refreshNow("matlab_reload");
+            await window.SmartOpdLive.notifyLiveUpdate("matlab_reload");
         }
     } catch (err) {
         alert(err.message);

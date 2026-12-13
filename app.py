@@ -11,6 +11,7 @@ import sqlite3
 import time
 from functools import wraps
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_from_directory, session, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 import config
 from db.database import DB_INTEGRITY_ERRORS
@@ -87,6 +88,11 @@ from services.matlab_bridge import (
     run_matlab_pipeline,
 )
 from services.predictive_analytics_service import get_predictive_analytics_payload
+from services.storage_service import (
+    StorageBackendError,
+    StorageConfigurationError,
+    read_report_bytes,
+)
 from services.queue_service import (
     PRIORITY_RANK,
     VALID_DOCTOR_STATUSES,
@@ -123,6 +129,8 @@ class _SensitiveLogFilter(logging.Filter):
 
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
+if config.IS_CLOUD_EPHEMERAL:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = config.get_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -235,20 +243,27 @@ def apply_security_headers(response):
 
 
 def _safe_send_upload(stored_filename: str, download_name: str):
-    """Prevent path traversal and serve stored report files strictly from UPLOADS_DIR."""
+    """Serve private reports safely from Supabase Storage (sb://) or local UPLOADS_DIR without path traversal."""
     if not stored_filename:
         return jsonify({"error": "Report file not found."}), 404
-    base_dir = os.path.realpath(config.UPLOADS_DIR)
-    candidate = os.path.realpath(os.path.join(base_dir, os.path.basename(stored_filename)))
-    if not (candidate == base_dir or candidate.startswith(base_dir + os.sep)):
+    try:
+        raw_bytes, ctype = read_report_bytes(stored_filename)
+    except ValueError:
         return jsonify({"error": "Invalid report path."}), 403
-    if not os.path.isfile(candidate):
+    except (StorageConfigurationError, StorageBackendError) as exc:
+        return jsonify({"error": str(exc)}), 503
+
+    if raw_bytes is None:
         return jsonify({"error": "Report file not found in storage."}), 404
-    return send_from_directory(
-        base_dir,
-        os.path.basename(candidate),
-        as_attachment=True,
-        download_name=download_name or os.path.basename(candidate),
+
+    safe_dl = re.sub(r'[^A-Za-z0-9._-]', '_', os.path.basename(download_name or stored_filename))
+    return Response(
+        raw_bytes,
+        mimetype=ctype or "application/octet-stream",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_dl}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -2702,12 +2717,24 @@ def api_refresh_predictive_analytics():
     return resp, status
 
 
+@app.errorhandler(404)
+def handle_not_found(_err):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Requested API endpoint was not found."}), 404
+    return redirect(url_for("page_index"))
+
+
+@app.errorhandler(413)
+def handle_payload_too_large(_err):
+    return jsonify({"error": "Uploaded file exceeds the 10 MB maximum size limit."}), 413
+
+
 @app.errorhandler(500)
 def handle_internal_error(_err):
     return jsonify({"error": "An unexpected internal server error occurred."}), 500
 
 
 if __name__ == "__main__":
-    host = os.environ.get("SMART_OPD_HOST", "127.0.0.1")
-    port = int(os.environ.get("SMART_OPD_PORT", "5000"))
+    host = os.environ.get("SMART_OPD_HOST") or ("0.0.0.0" if (config.IS_CLOUD_EPHEMERAL or os.environ.get("PORT")) else "127.0.0.1")
+    port = int(os.environ.get("PORT") or os.environ.get("SMART_OPD_PORT") or "5000")
     app.run(host=host, port=port, debug=config.FLASK_DEBUG, use_reloader=config.FLASK_DEBUG)

@@ -96,7 +96,7 @@ class PredictiveAnalyticsTestCase(unittest.TestCase):
         self.assertTrue(data["configured"])
         self.assertTrue(data["sufficient_data"])
         self.assertEqual(data["status"], "ready")
-        self.assertEqual(data["model_status"], "Model Ready (Active)")
+        self.assertIn(data["model_status"], ("Model Ready (Validated Fallback)", "MATLAB Primary Active"))
         self.assertIn("last_prediction_at", data)
         self.assertIn("data_freshness", data)
 
@@ -156,23 +156,67 @@ class PredictiveAnalyticsTestCase(unittest.TestCase):
         self.assertEqual(man.status_code, 200)
         self.assertEqual(man.get_json()["data_freshness"], "Manual Refresh")
 
-    def test_04_missing_model_honest_fallback(self):
+    def test_04_missing_or_invalid_model_returns_503_no_fake_predictions(self):
         self._login_doctor()
+        import joblib as _jl
+        from services import predictive_trainer as pt
+
         missing_joblib = os.path.join(self.tmp_dir, "does_not_exist.joblib")
         missing_mat = os.path.join(self.tmp_dir, "does_not_exist.mat")
 
         with patch.object(pas, "JOBLIB_MODEL_PATH", missing_joblib), patch.object(
-            config, "MATLAB_MODEL_MAT", missing_mat
-        ):
+            pt, "JOBLIB_MODEL_PATH", missing_joblib
+        ), patch.object(config, "MATLAB_MODEL_MAT", missing_mat):
             pas.clear_prediction_cache()
             resp = self.client.get("/api/predictive-analytics")
-            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.status_code, 503)
             data = resp.get_json()
             self.assertFalse(data["configured"])
             self.assertEqual(data["status"], "not_configured")
             self.assertEqual(data["model_status"], "Prediction model not configured")
             self.assertNotIn("predicted_daily_patient_count", data)
             self.assertNotIn("model_metrics", data)
+
+            pred = self.client.post(
+                "/api/predict",
+                json={
+                    "department": "Cardiology",
+                    "doctor_id": "DOC-108",
+                    "appointment_time": "09:30",
+                    "arrival_time": "09:40",
+                    "patients_ahead": 2,
+                    "doctor_status": "Available",
+                    "doctor_availability": 1,
+                    "emergency_cases": 0,
+                    "expected_consult_mins": 15,
+                },
+            )
+            self.assertEqual(pred.status_code, 503)
+
+        # Tampered/unvalidated Joblib bundle (wrong featureNames) must be rejected -> 503
+        invalid_joblib = os.path.join(self.tmp_dir, "invalid_features.joblib")
+        _jl.dump({"format": "joblib-numpy-compatible-v1", "featureNames": ["fake_col"]}, invalid_joblib)
+        with patch.object(pas, "JOBLIB_MODEL_PATH", invalid_joblib), patch.object(
+            pt, "JOBLIB_MODEL_PATH", invalid_joblib
+        ), patch.object(config, "MATLAB_MODEL_MAT", missing_mat):
+            pas.clear_prediction_cache()
+            inv_resp = self.client.get("/api/predictive-analytics")
+            self.assertEqual(inv_resp.status_code, 503)
+            inv_pred = self.client.post(
+                "/api/predict",
+                json={
+                    "department": "Cardiology",
+                    "doctor_id": "DOC-108",
+                    "appointment_time": "09:30",
+                    "arrival_time": "09:40",
+                    "patients_ahead": 2,
+                    "doctor_status": "Available",
+                    "doctor_availability": 1,
+                    "emergency_cases": 0,
+                    "expected_consult_mins": 15,
+                },
+            )
+            self.assertEqual(inv_pred.status_code, 503)
 
     def test_05_insufficient_historical_data_handling(self):
         self._login_doctor()
@@ -238,12 +282,76 @@ class PredictiveAnalyticsTestCase(unittest.TestCase):
                 "expected_consult_mins": 15,
             },
         )
-        # /api/predict preserves strict MATLAB / .mat mode (200 if .mat loaded, 503 strict_matlab_mode otherwise)
-        self.assertIn(pred.status_code, (200, 503))
-        if pred.status_code == 200:
-            self.assertIn("predicted_wait_mins", pred.get_json())
-        else:
-            self.assertTrue(pred.get_json().get("strict_matlab_mode"))
+        # Uses primary MATLAB/.mat if present or validated Joblib fallback when .mat is absent
+        self.assertEqual(pred.status_code, 200)
+        pj = pred.get_json()
+        self.assertIn("predicted_wait_mins", pj)
+        self.assertTrue(pj.get("is_fallback") is True or pj.get("is_fallback") is False)
+
+    def test_08_matlab_mat_primary_takes_precedence_over_joblib(self):
+        self._login_doctor()
+        import numpy as np
+        from scipy.io import savemat
+        from services.mat_loader import clear_mat_cache
+
+        mat_path = os.path.join(self.tmp_dir, "primary_test_model.mat")
+        savemat(mat_path, {
+            "bestModelName": "Ensemble Regression (LSBoost)",
+            "globalAvgConsult": 16.0,
+            "trainSize": 2039,
+            "testSize": 510,
+            "splitDate": "2024-05-25",
+            "trainedAt": "2026-12-13 21:00:00",
+            "lrIntercept": 20.0,
+            "lrBeta": np.zeros(17, dtype=float),
+            "sortedDoctors": np.array(["Dr. Bose", "Dr. Mehta", "Dr. Sharma"], dtype=object),
+            "catMaps": {
+                "department": np.array(["Cardiology", "General Medicine", "Orthopedics"], dtype=object),
+                "doctor_name": np.array(["Dr. Bose", "Dr. Mehta", "Dr. Sharma"], dtype=object),
+                "registration_type": np.array(["Online", "Phone", "Walk-in"], dtype=object),
+                "payment_type": np.array(["Cash", "Corporate", "Insurance"], dtype=object),
+                "day_of_week": np.array(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], dtype=object),
+            },
+            "allMetrics": np.array([
+                {"modelName": "Ensemble Regression (LSBoost)", "MAE": 8.4, "MSE": 98.0, "RMSE": 9.9, "R2": 0.61},
+            ], dtype=object),
+        })
+
+        with patch.object(config, "MATLAB_MODEL_MAT", mat_path):
+            clear_mat_cache()
+            pas.clear_prediction_cache()
+
+            # 1. /api/predict must choose MATLAB .mat primary over Joblib fallback
+            pred = self.client.post(
+                "/api/predict",
+                json={
+                    "department": "Cardiology",
+                    "doctor_id": "DOC-108",
+                    "appointment_time": "09:30",
+                    "arrival_time": "09:40",
+                    "patients_ahead": 2,
+                    "doctor_status": "Available",
+                    "doctor_availability": 1,
+                    "emergency_cases": 0,
+                    "expected_consult_mins": 15,
+                },
+            )
+            self.assertEqual(pred.status_code, 200)
+            pj = pred.get_json()
+            self.assertFalse(pj["is_fallback"])
+            self.assertIn("MATLAB .mat", pj["engine"])
+
+            # 2. /api/predictive-analytics must also prioritize MATLAB .mat primary
+            pa = self.client.get("/api/predictive-analytics")
+            self.assertEqual(pa.status_code, 200)
+            paj = pa.get_json()
+            self.assertEqual(paj["model_status"], "MATLAB Primary Active")
+            self.assertEqual(paj["model_engine"], "MATLAB (.mat) Primary Model")
+            self.assertFalse(paj["is_fallback"])
+            self.assertEqual(paj["model_metrics"]["R2"], 0.61)
+
+        clear_mat_cache()
+        pas.clear_prediction_cache()
 
 
 if __name__ == "__main__":

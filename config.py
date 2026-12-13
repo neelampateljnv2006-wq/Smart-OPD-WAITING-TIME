@@ -42,9 +42,18 @@ MATLAB_ANALYTICS_JSON = os.path.join(MATLAB_OUTPUTS_DIR, "opd_analytics.json")
 
 # Security & runtime settings (loaded strictly from environment variables)
 ENV_MODE = (os.environ.get("SMART_OPD_ENV") or os.environ.get("FLASK_ENV") or "development").strip().lower()
+IS_RENDER = bool(os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"))
+IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+IS_CLOUD_EPHEMERAL = IS_RENDER or IS_SERVERLESS
 FLASK_DEBUG = (ENV_MODE != "production") and (
     os.environ.get("FLASK_DEBUG", "0").strip().lower() in ("1", "true", "yes")
 )
+
+# Private Persistent Storage (Supabase Storage REST API; local disk used in VS Code dev unless configured)
+SUPABASE_URL = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = (os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+SUPABASE_STORAGE_BUCKET = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "smart-opd-reports").strip()
+STORAGE_BACKEND = (os.environ.get("STORAGE_BACKEND") or "auto").strip().lower()
 SESSION_TIMEOUT_MINS = max(5, int(os.environ.get("SESSION_TIMEOUT_MINS", "30")))
 LOGIN_MAX_FAILURES = max(3, int(os.environ.get("LOGIN_MAX_FAILURES", "5")))
 LOGIN_LOCKOUT_MINS = max(1, int(os.environ.get("LOGIN_LOCKOUT_MINS", "15")))

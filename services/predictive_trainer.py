@@ -1,15 +1,16 @@
-"""Free Python/NumPy/Pandas/Joblib causal preprocessing & ML model training mirroring matlab/preprocess_opd.m & matlab/train_model.m.
+"""Free pure-Python/NumPy/Joblib causal preprocessing & ML model training mirroring matlab/preprocess_opd.m & matlab/train_model.m.
 
-Designed to run 100% cleanly with pure-Python + NumPy/SciPy/Pandas/Joblib (avoiding compiled sklearn C-extensions
-blocked by Windows Application Control), producing a portable Joblib model bundle cleanly separated from request-time inference.
+Runs 100% cleanly with zero pandas or scikit-learn runtime dependencies (ultra-light <75 MB Vercel bundle,
+zero blocked Windows Application Control DLLs).
 """
 
+from collections import defaultdict
 import datetime as dt
 import json
+import math
 import os
-import sqlite3
+import statistics
 import numpy as np
-import pandas as pd
 import joblib
 
 import config
@@ -50,17 +51,27 @@ def _parse_visit_date(val) -> dt.date:
     return dt.date.today()
 
 
-def _parse_hhmm_to_mins(val) -> float:
+def _parse_hhmm_to_mins(val) -> float | None:
     s = str(val or "").strip()
     if not s or ":" not in s:
-        return np.nan
+        return None
     parts = s.split(":")
     try:
         hh = int(parts[0])
         mm = int(parts[1])
         return float(hh * 60 + mm)
     except Exception:
-        return np.nan
+        return None
+
+
+def _to_float_or_none(val) -> float | None:
+    if val is None or val == "":
+        return None
+    try:
+        f = float(val)
+        return None if math.isnan(f) else f
+    except (TypeError, ValueError):
+        return None
 
 
 def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray, model_name: str) -> dict:
@@ -206,7 +217,7 @@ def predict_from_python_bundle(bundle: dict, X: np.ndarray) -> np.ndarray:
     raise ValueError(f"Unsupported model type: {mtype}")
 
 
-def fetch_historical_visits_from_db(conn) -> pd.DataFrame:
+def fetch_historical_visits_from_db(conn) -> list[dict]:
     """Read real & completed historical OPD visits read-only from SQLite or PostgreSQL."""
     rows = conn.execute(
         """
@@ -220,117 +231,143 @@ def fetch_historical_visits_from_db(conn) -> pd.DataFrame:
         ORDER BY id ASC
         """
     ).fetchall()
-    if not rows:
-        return pd.DataFrame()
-    return pd.DataFrame([dict(r) for r in rows])
+    return [dict(r) for r in rows] if rows else []
 
 
-def engineer_causal_features_df(df: pd.DataFrame):
-    """Replicate matlab/preprocess_opd.m causal feature engineering cleanly with zero target leakage."""
-    work = df.copy()
-    work = work.drop_duplicates(subset=["patient_id"], keep="first").reset_index(drop=True)
-    work["VisitDateDT"] = work["visit_date"].apply(_parse_visit_date)
-    work["CheckinMinutes"] = work["checkin_time"].apply(_parse_hhmm_to_mins)
-    work["EntryMinutes"] = work["doctor_entry_time"].apply(_parse_hhmm_to_mins)
-    work["ExitMinutes"] = work["exit_time"].apply(_parse_hhmm_to_mins)
-    work["ApptMinutes"] = work["appointment_time"].apply(_parse_hhmm_to_mins)
+def engineer_causal_features_df(records: list[dict]) -> tuple[list[dict], dict]:
+    """Replicate matlab/preprocess_opd.m causal feature engineering cleanly with zero target leakage & zero pandas."""
+    if hasattr(records, "to_dict"):
+        records = records.to_dict(orient="records")
 
-    for col in ("total_wait_mins", "consultation_duration_mins", "CheckinMinutes"):
-        med = work[col].median()
-        work[col] = pd.to_numeric(work[col], errors="coerce").fillna(0.0 if np.isnan(med) else float(med))
+    seen_pids = set()
+    deduped = []
+    for raw in records:
+        pid = raw.get("patient_id")
+        if pid in seen_pids:
+            continue
+        seen_pids.add(pid)
+        row = dict(raw)
+        row["VisitDateDT"] = _parse_visit_date(row.get("visit_date"))
+        row["CheckinMinutes"] = _parse_hhmm_to_mins(row.get("checkin_time"))
+        row["EntryMinutes"] = _parse_hhmm_to_mins(row.get("doctor_entry_time"))
+        row["ExitMinutes"] = _parse_hhmm_to_mins(row.get("exit_time"))
+        row["ApptMinutes"] = _parse_hhmm_to_mins(row.get("appointment_time"))
+        row["Actual_Waiting_Time"] = _to_float_or_none(row.get("total_wait_mins"))
+        row["_consult_raw"] = _to_float_or_none(row.get("consultation_duration_mins"))
+        if row["Actual_Waiting_Time"] is not None:
+            deduped.append(row)
 
-    work["Actual_Waiting_Time"] = pd.to_numeric(work["total_wait_mins"], errors="coerce")
-    work = work.dropna(subset=["Actual_Waiting_Time"]).sort_values(["VisitDateDT", "CheckinMinutes"]).reset_index(drop=True)
+    if not deduped:
+        return [], {}
 
-    work["Arrival_Hour"] = np.floor(work["CheckinMinutes"] / 60.0)
-    work["Arrival_Minute_Of_Day"] = work["CheckinMinutes"]
-    # MATLAB weekday(): Sun=1..Sat=7 -> match deterministically
-    work["Day_Of_Week_Num"] = work["VisitDateDT"].apply(lambda d: ((d.weekday() + 1) % 7) + 1).astype(float)
+    chk_vals = [r["CheckinMinutes"] for r in deduped if r["CheckinMinutes"] is not None]
+    med_chk = float(statistics.median(chk_vals)) if chk_vals else 540.0
+    cons_vals = [r["_consult_raw"] for r in deduped if r["_consult_raw"] is not None]
+    med_cons = float(statistics.median(cons_vals)) if cons_vals else 15.0
+
+    for r in deduped:
+        if r["CheckinMinutes"] is None:
+            r["CheckinMinutes"] = med_chk
+        r["consultation_duration_mins"] = r["_consult_raw"] if r["_consult_raw"] is not None else med_cons
+
+    deduped.sort(key=lambda r: (r["VisitDateDT"], r["CheckinMinutes"]))
 
     shift_map = {"Morning": 1.0, "Afternoon": 2.0, "Evening": 3.0}
-    work["Session_Number"] = work["shift"].map(shift_map).fillna(1.0)
-    work["Is_Peak_Hour_Num"] = (work["is_peak_hour"].astype(str).str.strip().str.upper() == "YES").astype(float)
+    n = len(deduped)
+    date_indices = defaultdict(list)
+    for idx, r in enumerate(deduped):
+        chk_m = r["CheckinMinutes"]
+        r["Arrival_Hour"] = float(math.floor(chk_m / 60.0))
+        r["Arrival_Minute_Of_Day"] = chk_m
+        r["Day_Of_Week_Num"] = float(((r["VisitDateDT"].weekday() + 1) % 7) + 1)
+        r["Session_Number"] = shift_map.get(str(r.get("shift") or "").strip(), 1.0)
+        r["Is_Peak_Hour_Num"] = 1.0 if str(r.get("is_peak_hour") or "").strip().upper() == "YES" else 0.0
+        appt_m = r["ApptMinutes"]
+        r["Appointment_Delay"] = max(0.0, chk_m - appt_m) if appt_m is not None else 0.0
 
-    appt_delay = work["CheckinMinutes"] - work["ApptMinutes"]
-    work["Appointment_Delay"] = np.where(np.isnan(appt_delay), 0.0, np.maximum(0.0, appt_delay))
+        avail_f = _to_float_or_none(r.get("doctor_availability"))
+        r["Doctor_Availability"] = avail_f if avail_f is not None else 1.0
+        emerg_f = _to_float_or_none(r.get("emergency_cases"))
+        r["Emergency_Load"] = emerg_f if emerg_f is not None else 0.0
+
+        r["_entry_eff"] = r["EntryMinutes"] if r["EntryMinutes"] is not None else chk_m
+        r["_exit_eff"] = r["ExitMinutes"] if r["ExitMinutes"] is not None else (chk_m + 15.0)
+        date_indices[r["VisitDateDT"]].append(idx)
 
     # Causal queue counts computed chronologically within each visit_date
-    n = len(work)
-    patients_ahead = np.zeros(n, dtype=float)
-    doc_workload = np.zeros(n, dtype=float)
-    doc_status_num = np.zeros(n, dtype=float)
-    dept_load = np.zeros(n, dtype=float)
-
-    dates = work["VisitDateDT"].values
-    chks = work["CheckinMinutes"].values
-    entries = work["EntryMinutes"].fillna(work["CheckinMinutes"]).values
-    exits = work["ExitMinutes"].fillna(work["CheckinMinutes"] + 15.0).values
-    depts = work["department"].astype(str).values
-    docs = work["doctor_name"].astype(str).values
-
-    for d_val in pd.unique(dates):
-        idxs = np.where(dates == d_val)[0]
-        for k, cur in enumerate(idxs):
+    for idxs in date_indices.values():
+        for k, cur_idx in enumerate(idxs):
+            cur = deduped[cur_idx]
             if k == 0:
+                cur["Patients_Ahead"] = 0.0
+                cur["Doctor_Workload"] = 0.0
+                cur["Doctor_Status_Num"] = 0.0
+                cur["Department_Load"] = 0.0
                 continue
-            prev = idxs[:k]
-            cur_chk = chks[cur]
-            same_dept = depts[prev] == depts[cur]
-            same_doc = docs[prev] == docs[cur]
-            dept_load[cur] = float(np.sum(same_dept))
-            doc_workload[cur] = float(np.sum(same_doc))
-            prev_doc = prev[same_doc]
-            if prev_doc.size > 0:
-                still_waiting = exits[prev_doc] > cur_chk
-                patients_ahead[cur] = float(np.sum(still_waiting))
-                in_consult = (entries[prev_doc] <= cur_chk) & (exits[prev_doc] > cur_chk)
-                doc_status_num[cur] = 1.0 if np.any(in_consult) else 0.0
-
-    work["Patients_Ahead"] = patients_ahead
-    work["Doctor_Workload"] = doc_workload
-    work["Doctor_Status_Num"] = doc_status_num
-    work["Department_Load"] = dept_load
-    work["Doctor_Availability"] = pd.to_numeric(work["doctor_availability"], errors="coerce").fillna(1.0)
-    work["Emergency_Load"] = pd.to_numeric(work["emergency_cases"], errors="coerce").fillna(0.0)
+            cur_chk = cur["CheckinMinutes"]
+            cur_dept = str(cur.get("department") or "")
+            cur_doc = str(cur.get("doctor_name") or "")
+            d_load = 0.0
+            doc_w = 0.0
+            p_ahead = 0.0
+            doc_busy = 0.0
+            for prev_idx in idxs[:k]:
+                pr = deduped[prev_idx]
+                if str(pr.get("department") or "") == cur_dept:
+                    d_load += 1.0
+                if str(pr.get("doctor_name") or "") == cur_doc:
+                    doc_w += 1.0
+                    if pr["_exit_eff"] > cur_chk:
+                        p_ahead += 1.0
+                    if pr["_entry_eff"] <= cur_chk < pr["_exit_eff"]:
+                        doc_busy = 1.0
+            cur["Department_Load"] = d_load
+            cur["Doctor_Workload"] = doc_w
+            cur["Patients_Ahead"] = p_ahead
+            cur["Doctor_Status_Num"] = doc_busy
 
     cat_maps = {}
     for col in ("department", "doctor_name", "registration_type", "payment_type", "day_of_week"):
-        cats = sorted(work[col].astype(str).str.strip().unique().tolist())
+        cats = sorted({str(r.get(col) or "").strip() for r in deduped})
         cat_maps[col] = cats
         lookup = {c: float(i + 1) for i, c in enumerate(cats)}
-        work[f"{col}_idx"] = work[col].astype(str).str.strip().map(lookup).fillna(1.0)
+        idx_key = f"{col}_idx"
+        for r in deduped:
+            r[idx_key] = lookup.get(str(r.get(col) or "").strip(), 1.0)
 
-    return work, cat_maps
+    return deduped, cat_maps
 
 
 def train_and_export_from_db(conn, out_joblib_path: str = None, out_meta_path: str = None) -> dict:
     """Train 4 waiting-time models + daily OPD inflow forecast model from DB history and export via Joblib."""
-    raw_df = fetch_historical_visits_from_db(conn)
-    if len(raw_df) < MIN_TRAINING_ROWS:
+    raw_rows = fetch_historical_visits_from_db(conn)
+    if len(raw_rows) < MIN_TRAINING_ROWS:
         raise ValueError(
-            f"Insufficient historical data for reliable model training ({len(raw_df)} rows found; need at least {MIN_TRAINING_ROWS})."
+            f"Insufficient historical data for reliable model training ({len(raw_rows)} rows found; need at least {MIN_TRAINING_ROWS})."
         )
 
-    proc_df, cat_maps = engineer_causal_features_df(raw_df)
-    n = len(proc_df)
+    proc_rows, cat_maps = engineer_causal_features_df(raw_rows)
+    n = len(proc_rows)
     split_idx = int(0.80 * n)
-    train_df = proc_df.iloc[:split_idx].copy()
-    test_df = proc_df.iloc[split_idx:].copy()
+    train_rows = proc_rows[:split_idx]
+    test_rows = proc_rows[split_idx:]
 
-    global_avg_c = float(train_df["consultation_duration_mins"].mean())
-    doc_avg_map = (
-        train_df.groupby("doctor_name")["consultation_duration_mins"].mean().to_dict()
-    )
-    dept_avg_map = (
-        train_df.groupby("department")["consultation_duration_mins"].mean().to_dict()
-    )
-    train_df["Avg_Consult_Duration"] = train_df["doctor_name"].map(doc_avg_map).fillna(global_avg_c)
-    test_df["Avg_Consult_Duration"] = test_df["doctor_name"].map(doc_avg_map).fillna(global_avg_c)
+    global_avg_c = float(statistics.mean(r["consultation_duration_mins"] for r in train_rows))
+    doc_sums = defaultdict(list)
+    dept_sums = defaultdict(list)
+    for r in train_rows:
+        doc_sums[str(r.get("doctor_name") or "")].append(r["consultation_duration_mins"])
+        dept_sums[str(r.get("department") or "")].append(r["consultation_duration_mins"])
+    doc_avg_map = {k: float(statistics.mean(v)) for k, v in doc_sums.items()}
+    dept_avg_map = {k: float(statistics.mean(v)) for k, v in dept_sums.items()}
 
-    X_train = train_df[FEATURE_NAMES].to_numpy(dtype=float)
-    X_test = test_df[FEATURE_NAMES].to_numpy(dtype=float)
-    y_train = train_df["Actual_Waiting_Time"].to_numpy(dtype=float)
-    y_test = test_df["Actual_Waiting_Time"].to_numpy(dtype=float)
+    for r in proc_rows:
+        r["Avg_Consult_Duration"] = doc_avg_map.get(str(r.get("doctor_name") or ""), global_avg_c)
+
+    X_train = np.array([[float(r[f]) for f in FEATURE_NAMES] for r in train_rows], dtype=float)
+    X_test = np.array([[float(r[f]) for f in FEATURE_NAMES] for r in test_rows], dtype=float)
+    y_train = np.array([float(r["Actual_Waiting_Time"]) for r in train_rows], dtype=float)
+    y_test = np.array([float(r["Actual_Waiting_Time"]) for r in test_rows], dtype=float)
 
     # 1. Linear Regression (OLS with small Ridge stabilizer via numpy lstsq)
     X_tr_b = np.column_stack([np.ones(len(X_train)), X_train])
@@ -384,41 +421,37 @@ def train_and_export_from_db(conn, out_joblib_path: str = None, out_meta_path: s
     best_type, best_spec, best_pred_test, best_met = min(candidates, key=lambda c: c[3]["RMSE"])
 
     # 5. Chronological Daily OPD Patient Volume Forecast Model (weekday + rolling 7d/14d averages)
-    daily_df = (
-        proc_df.groupby("VisitDateDT")
-        .agg(
-            visit_count=("patient_id", "count"),
-            avg_wait=("Actual_Waiting_Time", "mean"),
-        )
-        .reset_index()
-        .sort_values("VisitDateDT")
-        .reset_index(drop=True)
-    )
-    daily_df["dow"] = daily_df["VisitDateDT"].apply(lambda d: d.weekday())
-    daily_df["roll7"] = daily_df["visit_count"].shift(1).rolling(7, min_periods=1).mean().fillna(daily_df["visit_count"].mean())
-    daily_df["roll14"] = daily_df["visit_count"].shift(1).rolling(14, min_periods=1).mean().fillna(daily_df["visit_count"].mean())
-    daily_df["is_weekend"] = (daily_df["dow"] >= 5).astype(float)
+    daily_groups = defaultdict(list)
+    for r in proc_rows:
+        daily_groups[r["VisitDateDT"]].append(r["Actual_Waiting_Time"])
+    daily_dates = sorted(daily_groups.keys())
+    daily_counts_arr = [len(daily_groups[d]) for d in daily_dates]
+    mean_daily_all = float(statistics.mean(daily_counts_arr)) if daily_counts_arr else 1.0
 
-    Xd = np.column_stack([
-        np.ones(len(daily_df)),
-        daily_df["roll7"].to_numpy(dtype=float),
-        daily_df["roll14"].to_numpy(dtype=float),
-        daily_df["dow"].to_numpy(dtype=float),
-        daily_df["is_weekend"].to_numpy(dtype=float),
-    ])
-    yd = daily_df["visit_count"].to_numpy(dtype=float)
-    vol_split = max(7, int(0.80 * len(daily_df)))
+    xd_rows = []
+    for i, d_val in enumerate(daily_dates):
+        dow = float(d_val.weekday())
+        prev7 = daily_counts_arr[max(0, i - 7):i]
+        prev14 = daily_counts_arr[max(0, i - 14):i]
+        r7 = float(statistics.mean(prev7)) if prev7 else mean_daily_all
+        r14 = float(statistics.mean(prev14)) if prev14 else mean_daily_all
+        is_wknd = 1.0 if dow >= 5 else 0.0
+        xd_rows.append([1.0, r7, r14, dow, is_wknd])
+
+    Xd = np.array(xd_rows, dtype=float)
+    yd = np.array(daily_counts_arr, dtype=float)
+    vol_split = max(7, int(0.80 * len(daily_dates)))
     vol_coef, *_ = np.linalg.lstsq(Xd[:vol_split], yd[:vol_split], rcond=None)
     vol_pred_all = np.maximum(1.0, Xd @ vol_coef)
     vol_met = compute_metrics(yd[vol_split:], vol_pred_all[vol_split:], "Daily Volume Trend Linear") if vol_split < len(yd) else compute_metrics(yd, vol_pred_all, "Daily Volume Trend Linear")
 
-    sorted_docs = sorted(proc_df["doctor_name"].astype(str).unique().tolist())
+    sorted_docs = sorted({str(r.get("doctor_name") or "") for r in proc_rows})
     trained_at = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    split_date = str(test_df["VisitDateDT"].iloc[0])
+    split_date = str(test_rows[0]["VisitDateDT"])
 
     bundle = {
         "format": "joblib-numpy-compatible-v1",
-        "sourceEngine": "Python/NumPy/Pandas/Joblib (MATLAB preprocess_opd + train_model parity)",
+        "sourceEngine": "Pure Python/NumPy/Joblib (MATLAB preprocess_opd + train_model parity)",
         "bestModelName": best_met["modelName"],
         "bestModelType": best_type,
         "bestModelSpec": best_spec,
@@ -426,7 +459,7 @@ def train_and_export_from_db(conn, out_joblib_path: str = None, out_meta_path: s
         "dailyVolumeSpec": {
             "coef": vol_coef,
             "metrics": vol_met,
-            "meanDailyVisits": round(float(daily_df["visit_count"].mean()), 2),
+            "meanDailyVisits": round(mean_daily_all, 2),
         },
         "featureNames": FEATURE_NAMES,
         "catMaps": cat_maps,
@@ -434,21 +467,21 @@ def train_and_export_from_db(conn, out_joblib_path: str = None, out_meta_path: s
         "docAvgConsult": {str(k): float(v) for k, v in doc_avg_map.items()},
         "deptAvgConsult": {str(k): float(v) for k, v in dept_avg_map.items()},
         "globalAvgConsult": global_avg_c,
-        "trainSize": int(len(train_df)),
-        "testSize": int(len(test_df)),
+        "trainSize": int(len(train_rows)),
+        "testSize": int(len(test_rows)),
         "totalSourceRows": int(n),
         "splitDate": split_date,
         "trainedAt": trained_at,
-        "testSampleDates": [str(d) for d in test_df["VisitDateDT"].iloc[-20:].tolist()],
+        "testSampleDates": [str(r["VisitDateDT"]) for r in test_rows[-20:]],
         "yTestTail": [round(float(x), 2) for x in y_test[-20:]],
         "bestPredTestTail": [round(float(x), 2) for x in best_pred_test[-20:]],
         "dailyTrendTail": [
             {
-                "date": str(daily_df["VisitDateDT"].iloc[i]),
-                "actual_count": int(daily_df["visit_count"].iloc[i]),
+                "date": str(daily_dates[i]),
+                "actual_count": int(daily_counts_arr[i]),
                 "predicted_count": round(float(vol_pred_all[i]), 1),
             }
-            for i in range(max(0, len(daily_df) - 14), len(daily_df))
+            for i in range(max(0, len(daily_dates) - 14), len(daily_dates))
         ],
     }
 
@@ -473,3 +506,161 @@ def train_and_export_from_db(conn, out_joblib_path: str = None, out_meta_path: s
         json.dump(meta, mf, indent=2)
 
     return meta
+
+
+def validate_joblib_bundle(bundle) -> tuple[bool, str]:
+    """Validate that a loaded Joblib bundle is genuinely trained and uses verified MATLAB-parity features."""
+    if not isinstance(bundle, dict):
+        return False, "Model artifact is not a dictionary bundle."
+    if bundle.get("format") != "joblib-numpy-compatible-v1":
+        return False, "Unsupported Joblib bundle format."
+    if bundle.get("featureNames") != FEATURE_NAMES:
+        return False, "Model feature definitions do not match verified 17 causal OPD features."
+
+    mtype = bundle.get("bestModelType")
+    spec = bundle.get("bestModelSpec")
+    if mtype not in ("linear", "tree", "rf", "lsboost") or not isinstance(spec, dict) or not spec:
+        return False, "Model specification weights/trees are missing or invalid."
+
+    cat_maps = bundle.get("catMaps")
+    if not isinstance(cat_maps, dict) or not cat_maps.get("department") or not cat_maps.get("doctor_name"):
+        return False, "Categorical encoder maps (department/doctor_name) are missing."
+
+    train_size = int(bundle.get("trainSize") or 0)
+    if train_size < MIN_TRAINING_ROWS:
+        return False, f"Model was trained on fewer than {MIN_TRAINING_ROWS} records."
+
+    metrics = bundle.get("allMetrics") or []
+    best_name = bundle.get("bestModelName")
+    best_met = next((m for m in metrics if m.get("modelName") == best_name), None) or (metrics[0] if metrics else None)
+    if not best_met:
+        return False, "Holdout evaluation metrics are missing."
+    try:
+        rmse = float(best_met["RMSE"])
+        mae = float(best_met["MAE"])
+        r2 = float(best_met["R2"])
+    except (KeyError, TypeError, ValueError):
+        return False, "Holdout evaluation metrics are malformed."
+    if not (np.isfinite(rmse) and rmse > 0 and np.isfinite(mae) and np.isfinite(r2)):
+        return False, "Holdout evaluation metrics contain non-finite or invalid values."
+
+    return True, "Validated"
+
+
+def load_validated_joblib_bundle(joblib_path: str = None) -> tuple[dict | None, str | None]:
+    """Load and strictly validate models/smart_opd_predictive_bundle.joblib (never raises unhandled errors)."""
+    jpath = joblib_path if joblib_path is not None else JOBLIB_MODEL_PATH
+    if not jpath or not os.path.isfile(jpath):
+        return None, "Joblib model bundle not found."
+    try:
+        bundle = joblib.load(jpath)
+    except Exception as exc:
+        return None, f"Failed to read Joblib bundle: {type(exc).__name__}"
+    ok, reason = validate_joblib_bundle(bundle)
+    if not ok:
+        return None, reason
+    return bundle, None
+
+
+def predict_single_from_joblib(payload: dict, joblib_path: str = None) -> dict:
+    """Execute validated single-patient waiting-time inference mirroring matlab/predict_waiting_time.m."""
+    bundle, err = load_validated_joblib_bundle(joblib_path=joblib_path)
+    if not bundle:
+        raise FileNotFoundError(err or "Validated Joblib model bundle is unavailable.")
+
+    cm = bundle.get("catMaps") or {}
+    depts = cm.get("department") or []
+    docs = cm.get("doctor_name") or []
+    regs = cm.get("registration_type") or ["Online", "Phone", "Walk-in"]
+    pays = cm.get("payment_type") or ["Cash", "Corporate", "Insurance"]
+    days = cm.get("day_of_week") or ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    sorted_docs = bundle.get("sortedDoctors") or docs
+
+    dept_str = str(payload["department"]).strip()
+    dept_idx = depts.index(dept_str) + 1 if dept_str in depts else 1
+
+    doc_str = str(payload.get("doctor_name") or payload.get("doctor_id") or "").strip()
+    if doc_str.startswith("DOC-"):
+        try:
+            idx_num = int(doc_str.split("-")[1]) - 101
+            if 0 <= idx_num < len(sorted_docs):
+                doc_str = sorted_docs[idx_num]
+        except Exception:
+            pass
+    doc_idx = docs.index(doc_str) + 1 if doc_str in docs else 1
+
+    reg_str = str(payload.get("registration_type") or "Online").strip()
+    reg_idx = regs.index(reg_str) + 1 if reg_str in regs else 1
+    pay_str = str(payload.get("payment_type") or "Insurance").strip()
+    pay_idx = pays.index(pay_str) + 1 if pay_str in pays else 1
+    today_name = dt.datetime.now().strftime("%A")
+    day_idx = days.index(today_name) + 1 if today_name in days else 1
+
+    arr_parts = [int(x) for x in str(payload["arrival_time"]).split(":")]
+    arr_mins = float(arr_parts[0] * 60 + arr_parts[1])
+    arr_hour = float(arr_parts[0])
+
+    appt_parts = [int(x) for x in str(payload["appointment_time"]).split(":")]
+    appt_mins = float(appt_parts[0] * 60 + appt_parts[1])
+    appt_delay = max(0.0, arr_mins - appt_mins)
+
+    session_num = 1.0 if arr_hour < 12 else (2.0 if arr_hour < 17 else 3.0)
+    is_peak = 1.0 if ((9 <= arr_hour <= 11) or (17 <= arr_hour <= 19)) else 0.0
+
+    p_ahead = max(0.0, float(payload["patients_ahead"]))
+    doc_status = str(payload["doctor_status"]).strip()
+    doc_busy = 1.0 if doc_status in ("Busy", "On Break", "On Leave", "Off Duty") else 0.0
+    doc_avail = float(payload["doctor_availability"])
+    emerg = max(0.0, float(payload["emergency_cases"]))
+    exp_consult = max(5.0, float(payload["expected_consult_mins"]))
+
+    dept_load = max(p_ahead + 1.0, round(p_ahead * 2.2 + 3.0))
+    doc_workload = max(p_ahead + 1.0, round(p_ahead * 1.5 + 2.0))
+
+    x_new = np.array([
+        float(dept_idx), float(doc_idx), float(reg_idx), float(pay_idx),
+        float(day_idx), arr_hour, arr_mins, session_num,
+        is_peak, appt_delay, p_ahead, dept_load,
+        doc_workload, doc_busy, doc_avail, emerg, exp_consult,
+    ], dtype=float)
+
+    base_wait = float(predict_from_python_bundle(bundle, x_new)[0])
+
+    # Operational adjustments matching matlab/predict_waiting_time.m & mat_loader.py
+    emerg_penalty = emerg * 12.0
+    avail_penalty = 0.0
+    if doc_avail == 0:
+        avail_penalty = 25.0
+    elif doc_status == "On Break":
+        avail_penalty = 15.0
+    elif doc_status in ("On Leave", "Off Duty"):
+        avail_penalty = 35.0
+
+    queue_delta = p_ahead * (exp_consult * 0.35)
+    predicted_wait = max(5.0, round(base_wait + queue_delta + emerg_penalty + avail_penalty, 1))
+
+    hrs = int(predicted_wait // 60)
+    rem_mins = int(round(predicted_wait % 60))
+    if rem_mins == 60:
+        hrs += 1
+        rem_mins = 0
+    formatted_dur = f"{hrs} hr {rem_mins} min"
+
+    start_total = int(round(arr_mins + predicted_wait)) % (24 * 60)
+    exp_start = f"{start_total // 60:02d}:{start_total % 60:02d}"
+    wait_cat = "Low" if predicted_wait < 30 else ("Moderate" if predicted_wait < 60 else "High")
+
+    return {
+        "predicted_wait_mins": predicted_wait,
+        "base_model_wait_mins": round(base_wait, 1),
+        "formatted_duration": formatted_dur,
+        "expected_consultation_start_time": exp_start,
+        "wait_category": wait_cat,
+        "model_used": f"{bundle['bestModelName']} (Joblib Validated Fallback)",
+        "engine": "Python Joblib Fallback (MATLAB Causal Parity)",
+        "is_fallback": True,
+        "disclaimer": (
+            "Estimated waiting time computed via validated Joblib MATLAB-parity fallback model "
+            "(MATLAB/.mat primary model not present). Actual consultation start time may vary."
+        ),
+    }

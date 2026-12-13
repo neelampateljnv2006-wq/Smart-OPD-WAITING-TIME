@@ -263,7 +263,11 @@
         if (!hasLiveTargets()) return;
         refreshNow("dom_ready");
         if (!pollTimer) {
-            pollTimer = window.setInterval(() => refreshNow("poll"), 15000);
+            pollTimer = window.setInterval(() => {
+                if (document.visibilityState !== "hidden") {
+                    refreshNow("poll");
+                }
+            }, 45000);
         }
     });
 

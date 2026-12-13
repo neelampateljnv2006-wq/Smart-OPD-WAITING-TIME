@@ -6,14 +6,14 @@ database (via Flask/DAL connection), runs fast pure-NumPy/Joblib inference (or M
 without retraining on every request.
 """
 
+from collections import defaultdict
 import datetime as dt
 import logging
 import os
+import statistics
 import threading
 import time
 import numpy as np
-import pandas as pd
-import joblib
 
 import config
 from services import mat_loader
@@ -24,6 +24,7 @@ from services.predictive_trainer import (
     MODEL_METADATA_PATH,
     engineer_causal_features_df,
     fetch_historical_visits_from_db,
+    load_validated_joblib_bundle,
     predict_from_python_bundle,
 )
 
@@ -68,53 +69,56 @@ def _parse_hhmm_minutes(val, fallback_mins: float) -> float:
 
 
 def _load_active_model(joblib_path: str = None, mat_path: str = None) -> dict:
-    """Load MATLAB .mat (if present & valid) and/or Python Joblib predictive bundle."""
+    """Load MATLAB .mat (primary) and/or validated Python Joblib predictive bundle (fallback)."""
     jpath = joblib_path if joblib_path is not None else JOBLIB_MODEL_PATH
     mpath = mat_path if mat_path is not None else config.MATLAB_MODEL_MAT
 
     mat_bundle = None
     mat_error = None
-    if mpath and os.path.exists(mpath):
-        mat_bundle = mat_loader.load_mat_bundle(mpath)
-        if not mat_bundle:
-            mat_error = "MATLAB .mat file present but could not be parsed cleanly."
-
-    py_bundle = None
-    py_error = None
-    if jpath and os.path.exists(jpath):
+    if mpath and os.path.isfile(mpath):
         try:
-            py_bundle = joblib.load(jpath)
+            mat_bundle = mat_loader.load_mat_bundle(mat_path=mpath)
+            if not mat_bundle:
+                mat_error = "MATLAB .mat file present but could not be parsed cleanly."
         except Exception as exc:
-            logger.warning("Failed to load Joblib bundle: %s", exc)
-            py_error = "Joblib predictive bundle could not be loaded."
+            logger.warning("Failed to load MATLAB .mat bundle: %s", type(exc).__name__)
+            mat_error = "MATLAB .mat file present but could not be loaded cleanly."
+
+    py_bundle, py_error = load_validated_joblib_bundle(joblib_path=jpath)
+    if not py_bundle and py_error and jpath and os.path.isfile(jpath):
+        logger.warning("Rejected invalid Joblib bundle: %s", py_error)
 
     if not py_bundle and not mat_bundle:
         return {
             "configured": False,
             "engine": None,
+            "is_fallback": False,
             "py_bundle": None,
             "mat_bundle": None,
+            "mat_path": mpath,
             "model_mtime": 0.0,
-            "error": py_error or mat_error or "Prediction model not configured",
+            "error": mat_error or py_error or "Prediction model not configured",
         }
 
     mtimes = []
-    if jpath and os.path.exists(jpath):
+    if jpath and os.path.isfile(jpath):
         mtimes.append(os.path.getmtime(jpath))
-    if mpath and os.path.exists(mpath):
+    if mpath and os.path.isfile(mpath):
         mtimes.append(os.path.getmtime(mpath))
 
-    engine_label = (
-        "MATLAB (.mat) + Joblib Volume Forecast"
-        if mat_bundle
-        else "Python Joblib (MATLAB Causal Parity)"
-    )
+    is_fallback = not bool(mat_bundle)
+    if mat_bundle:
+        engine_label = "MATLAB (.mat) Primary Model"
+    else:
+        engine_label = "Python Joblib Fallback (MATLAB Causal Parity)"
 
     return {
         "configured": True,
         "engine": engine_label,
+        "is_fallback": is_fallback,
         "py_bundle": py_bundle,
         "mat_bundle": mat_bundle,
+        "mat_path": mpath,
         "model_mtime": max(mtimes) if mtimes else 0.0,
         "error": None,
     }
@@ -171,39 +175,39 @@ def _compute_db_fingerprint(db, model_mtime: float) -> tuple[str, dict]:
 
 
 def _predict_wait_vector(model_info: dict, feature_matrix: np.ndarray, raw_rows: list[dict]) -> np.ndarray:
-    """Predict waiting times (minutes) using MATLAB .mat bundle or Python Joblib bundle."""
+    """Predict waiting times (minutes): primary MATLAB .mat -> validated Python Joblib fallback."""
     mat_bundle = model_info.get("mat_bundle")
     py_bundle = model_info.get("py_bundle")
+    mat_path = model_info.get("mat_path")
 
     if mat_bundle and len(raw_rows) > 0:
         preds = []
-        fallback_used = False
+        mat_failed = False
         for row in raw_rows:
             try:
-                res = mat_loader.predict_from_mat_bundle(
-                    mat_bundle,
-                    department=row.get("department", "General Medicine"),
-                    doctor_name=row.get("doctor_name", ""),
-                    appointment_time=row.get("appointment_time", "09:00"),
-                    arrival_time=row.get("arrival_time", "09:00"),
-                    patients_ahead=int(row.get("patients_ahead", 0)),
-                    doctor_status=row.get("doctor_status", "Available"),
-                    doctor_availability=int(row.get("doctor_availability", 1)),
-                    emergency_cases=int(row.get("emergency_cases", 0)),
-                    expected_consult_duration=float(row.get("expected_consult_mins", 15.0)),
-                    visit_date=row.get("visit_date"),
-                    registration_type=row.get("registration_type", "Walk-in"),
-                    payment_type=row.get("payment_type", "Cash"),
-                )
+                mat_payload = {
+                    "department": row.get("department", "General Medicine"),
+                    "doctor_id": str(row.get("doctor_id") or row.get("doctor_name") or "DOC-101"),
+                    "doctor_name": str(row.get("doctor_name") or ""),
+                    "appointment_time": str(row.get("appointment_time") or row.get("arrival_time") or "09:00"),
+                    "arrival_time": str(row.get("arrival_time") or "09:00"),
+                    "patients_ahead": int(row.get("patients_ahead") or 0),
+                    "doctor_status": str(row.get("doctor_status") or "Available"),
+                    "doctor_availability": int(row.get("doctor_availability") if row.get("doctor_availability") is not None else 1),
+                    "emergency_cases": int(row.get("emergency_cases") or 0),
+                    "expected_consult_mins": float(row.get("expected_consult_mins") or row.get("consultation_duration_mins") or 15.0),
+                }
+                res = mat_loader.predict_from_mat_bundle(mat_payload, mat_path=mat_path)
                 if res and "predicted_wait_mins" in res:
                     preds.append(float(res["predicted_wait_mins"]))
                 else:
-                    fallback_used = True
+                    mat_failed = True
                     break
-            except Exception:
-                fallback_used = True
+            except Exception as exc:
+                logger.warning("MATLAB .mat batch inference failed cleanly (%s); checking fallback.", type(exc).__name__)
+                mat_failed = True
                 break
-        if not fallback_used and len(preds) == len(raw_rows):
+        if not mat_failed and len(preds) == len(raw_rows):
             return np.clip(np.array(preds, dtype=float), 2.0, 240.0)
 
     if py_bundle and feature_matrix.size > 0:
@@ -298,69 +302,99 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
             "last_prediction_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
+    mat_bundle = model_info.get("mat_bundle")
     py_bundle = model_info.get("py_bundle")
-    ref_bundle = py_bundle or {}
+    ref_bundle = mat_bundle or py_bundle or {}
 
-    proc_df, _ = engineer_causal_features_df(raw_df)
+    proc_rows, _ = engineer_causal_features_df(raw_df)
+    if not proc_rows:
+        return {
+            "configured": True,
+            "sufficient_data": False,
+            "status": "insufficient_data",
+            "model_status": "Insufficient Historical Data",
+            "model_engine": model_info["engine"],
+            "historical_row_count": 0,
+            "minimum_required_rows": MIN_TRAINING_ROWS,
+            "live_counts": db_counts,
+            "message": "No valid historical waiting-time records found.",
+            "last_prediction_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
     # Build causal feature matrix on the most recent 60 visits for live Trend telemetry
-    tail_df = proc_df.tail(60).copy()
-    doc_avg_map = ref_bundle.get("docAvgConsult") or {}
-    dept_avg_map = ref_bundle.get("deptAvgConsult") or {}
-    global_avg = float(ref_bundle.get("globalAvgConsult") or float(proc_df["consultation_duration_mins"].mean()))
-    tail_df["Avg_Consult_Duration"] = (
-        tail_df["doctor_name"]
-        .map(doc_avg_map)
-        .fillna(tail_df["department"].map(dept_avg_map))
-        .fillna(global_avg)
+    tail_rows = proc_rows[-60:]
+    raw_doc_map = ref_bundle.get("docAvgConsult") or {}
+    doc_avg_map = raw_doc_map if isinstance(raw_doc_map, dict) else {}
+    raw_dept_map = ref_bundle.get("deptAvgConsult") or {}
+    dept_avg_map = raw_dept_map if isinstance(raw_dept_map, dict) else {}
+    global_avg = float(
+        ref_bundle.get("globalAvgConsult")
+        or statistics.mean(r["consultation_duration_mins"] for r in proc_rows)
     )
-
-    # Ensure all FEATURE_NAMES exist and execute live inference on recent visits
-    feature_cols_ok = all(col in tail_df.columns for col in FEATURE_NAMES)
-    if feature_cols_ok and py_bundle:
-        X_tail = tail_df[FEATURE_NAMES].to_numpy(dtype=float)
-        pred_tail = predict_from_python_bundle(py_bundle, X_tail)
-    else:
-        pred_tail = tail_df["Actual_Waiting_Time"].to_numpy(dtype=float)
-
-    tail_df["Predicted_Wait"] = np.clip(pred_tail, 2.0, 240.0)
-    daily_wait_trend_df = (
-        tail_df.groupby("VisitDateDT")
-        .agg(
-            actual_wait=("Actual_Waiting_Time", "mean"),
-            predicted_wait=("Predicted_Wait", "mean"),
-            visit_count=("patient_id", "count"),
+    for r in tail_rows:
+        d_name = str(r.get("doctor_name") or "")
+        dp_name = str(r.get("department") or "")
+        r["Avg_Consult_Duration"] = float(
+            doc_avg_map.get(d_name) or dept_avg_map.get(dp_name) or global_avg
         )
-        .reset_index()
-        .sort_values("VisitDateDT")
-        .tail(14)
+
+    # Execute genuine inference on recent visits via primary (.mat) or validated fallback (.joblib)
+    X_tail = (
+        np.array([[float(r[col]) for col in FEATURE_NAMES] for r in tail_rows], dtype=float)
+        if py_bundle
+        else np.empty((0, len(FEATURE_NAMES)))
     )
+    tail_raw_rows = [
+        {
+            "department": r.get("department"),
+            "doctor_id": r.get("doctor_id") or r.get("doctor_name"),
+            "doctor_name": r.get("doctor_name"),
+            "appointment_time": r.get("appointment_time") or r.get("checkin_time") or "09:00",
+            "arrival_time": r.get("checkin_time") or "09:00",
+            "patients_ahead": int(r.get("Patients_Ahead") or 0),
+            "doctor_status": r.get("doctor_status") or ("Busy" if r.get("Doctor_Status_Num") else "Available"),
+            "doctor_availability": int(r.get("Doctor_Availability") if r.get("Doctor_Availability") is not None else 1),
+            "emergency_cases": int(r.get("Emergency_Load") or 0),
+            "expected_consult_mins": float(r.get("Avg_Consult_Duration") or global_avg),
+        }
+        for r in tail_rows
+    ]
+    pred_tail = _predict_wait_vector(model_info, X_tail, tail_raw_rows)
+    if len(pred_tail) != len(tail_rows):
+        raise RuntimeError("No valid inference engine produced predictions.")
+
+    pred_tail_clipped = np.clip(pred_tail, 2.0, 240.0)
+    wait_by_date = defaultdict(lambda: {"actual": [], "pred": []})
+    for r, p_val in zip(tail_rows, pred_tail_clipped):
+        d_dt = r["VisitDateDT"]
+        wait_by_date[d_dt]["actual"].append(float(r["Actual_Waiting_Time"]))
+        wait_by_date[d_dt]["pred"].append(float(p_val))
 
     wait_trend = [
         {
-            "date": str(r["VisitDateDT"]),
-            "actual_wait_mins": round(float(r["actual_wait"]), 1),
-            "predicted_wait_mins": round(float(r["predicted_wait"]), 1),
-            "sample_size": int(r["visit_count"]),
+            "date": str(d_dt),
+            "actual_wait_mins": round(float(statistics.mean(wait_by_date[d_dt]["actual"])), 1),
+            "predicted_wait_mins": round(float(statistics.mean(wait_by_date[d_dt]["pred"])), 1),
+            "sample_size": len(wait_by_date[d_dt]["actual"]),
         }
-        for _, r in daily_wait_trend_df.iterrows()
+        for d_dt in sorted(wait_by_date.keys())[-14:]
     ]
 
     # Daily OPD Patient Volume Forecast (genuine rolling window + linear trend coefficients)
-    daily_counts = (
-        proc_df.groupby("VisitDateDT")
-        .agg(visit_count=("patient_id", "count"))
-        .reset_index()
-        .sort_values("VisitDateDT")
-        .reset_index(drop=True)
-    )
+    daily_date_counts = defaultdict(int)
+    for r in proc_rows:
+        daily_date_counts[r["VisitDateDT"]] += 1
+    sorted_daily_dates = sorted(daily_date_counts.keys())
+    daily_vol_vals = [daily_date_counts[d] for d in sorted_daily_dates]
+
     vol_spec = ref_bundle.get("dailyVolumeSpec") or {}
     vol_coef = vol_spec.get("coef")
-    overall_mean_daily = float(daily_counts["visit_count"].mean()) if len(daily_counts) else 0.0
+    overall_mean_daily = float(statistics.mean(daily_vol_vals)) if daily_vol_vals else 0.0
 
     today = dt.date.today()
     tomorrow = today + dt.timedelta(days=1)
-    recent7 = float(daily_counts["visit_count"].tail(7).mean()) if len(daily_counts) else overall_mean_daily
-    recent14 = float(daily_counts["visit_count"].tail(14).mean()) if len(daily_counts) else overall_mean_daily
+    recent7 = float(statistics.mean(daily_vol_vals[-7:])) if daily_vol_vals else overall_mean_daily
+    recent14 = float(statistics.mean(daily_vol_vals[-14:])) if daily_vol_vals else overall_mean_daily
     tom_dow = float(tomorrow.weekday())
     tom_is_wknd = 1.0 if tomorrow.weekday() >= 5 else 0.0
 
@@ -375,7 +409,7 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
         dict(r)
         for r in db.execute(
             """
-            SELECT department, doctor_name, appointment_time, arrival_time, patients_ahead,
+            SELECT department, doctor_id, doctor_name, appointment_time, arrival_time, patients_ahead,
                    doctor_status, doctor_availability, emergency_cases, expected_consult_mins,
                    priority_level, status, visit_date
             FROM opd_queue
@@ -404,7 +438,7 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
         dict(r)
         for r in db.execute(
             """
-            SELECT doctor_name, department_name, status, is_available, avg_consult_mins
+            SELECT doctor_id, doctor_name, department_name, status, is_available, avg_consult_mins
             FROM doctors
             ORDER BY id ASC
             """
@@ -424,32 +458,31 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
     predicted_daily_count = max(predicted_daily_count, tom_appts_cnt)
 
     # Volume Actual vs Predicted trend (last 14 dates from DB)
-    if len(daily_counts) > 0:
-        dc = daily_counts.copy()
-        dc["dow"] = dc["VisitDateDT"].apply(lambda d: d.weekday())
-        dc["roll7"] = dc["visit_count"].shift(1).rolling(7, min_periods=1).mean().fillna(overall_mean_daily)
-        dc["roll14"] = dc["visit_count"].shift(1).rolling(14, min_periods=1).mean().fillna(overall_mean_daily)
-        dc["is_weekend"] = (dc["dow"] >= 5).astype(float)
+    if sorted_daily_dates:
+        xd_rows = []
+        r7_list = []
+        for i, d_dt in enumerate(sorted_daily_dates):
+            dow = float(d_dt.weekday())
+            prev7 = daily_vol_vals[max(0, i - 7):i]
+            prev14 = daily_vol_vals[max(0, i - 14):i]
+            r7 = float(statistics.mean(prev7)) if prev7 else overall_mean_daily
+            r14 = float(statistics.mean(prev14)) if prev14 else overall_mean_daily
+            r7_list.append(r7)
+            xd_rows.append([1.0, r7, r14, dow, 1.0 if dow >= 5 else 0.0])
+
         if vol_coef is not None and len(vol_coef) == 5:
-            Xd_hist = np.column_stack(
-                [
-                    np.ones(len(dc)),
-                    dc["roll7"].to_numpy(dtype=float),
-                    dc["roll14"].to_numpy(dtype=float),
-                    dc["dow"].to_numpy(dtype=float),
-                    dc["is_weekend"].to_numpy(dtype=float),
-                ]
-            )
-            dc["pred_vol"] = np.maximum(1.0, Xd_hist @ vol_coef)
+            pred_vol_arr = np.maximum(1.0, np.array(xd_rows, dtype=float) @ vol_coef)
         else:
-            dc["pred_vol"] = dc["roll7"]
+            pred_vol_arr = np.array(r7_list, dtype=float)
+
+        start_idx = max(0, len(sorted_daily_dates) - 14)
         volume_trend = [
             {
-                "date": str(r["VisitDateDT"]),
-                "actual_count": int(r["visit_count"]),
-                "predicted_count": round(float(r["pred_vol"]), 1),
+                "date": str(sorted_daily_dates[i]),
+                "actual_count": int(daily_vol_vals[i]),
+                "predicted_count": round(float(pred_vol_arr[i]), 1),
             }
-            for _, r in dc.tail(14).iterrows()
+            for i in range(start_idx, len(sorted_daily_dates))
         ]
     else:
         volume_trend = []
@@ -457,12 +490,17 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
     now_dt = dt.datetime.now()
     # Predict waiting time for live active queue entries + representative per-department scenarios
     all_depts = [d["name"] for d in dept_rows if d.get("name")] or sorted(
-        proc_df["department"].astype(str).unique().tolist()
+        {str(r.get("department") or "") for r in proc_rows}
     )
 
     # Group historical department shares & daily averages from DB
-    n_hist_days = max(1, int(proc_df["VisitDateDT"].nunique()))
-    hist_dept_counts = proc_df.groupby("department")["patient_id"].count().to_dict()
+    n_hist_days = max(1, len(sorted_daily_dates))
+    hist_dept_counts = defaultdict(int)
+    hist_dept_waits = defaultdict(list)
+    for r in proc_rows:
+        dn = str(r.get("department") or "")
+        hist_dept_counts[dn] += 1
+        hist_dept_waits[dn].append(float(r["Actual_Waiting_Time"]))
 
     dept_workloads = []
     dept_pred_waits = []
@@ -476,11 +514,9 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
         hist_daily_avg = round(hist_total_d / n_hist_days, 2)
 
         avail_docs = [d for d in docs_dept if int(d.get("is_available") or 0) == 1]
-        rep_doc = (
-            avail_docs[0]["doctor_name"]
-            if avail_docs
-            else (docs_dept[0]["doctor_name"] if docs_dept else "Dr. Sharma")
-        )
+        rep_doc_row = avail_docs[0] if avail_docs else (docs_dept[0] if docs_dept else None)
+        rep_doc = rep_doc_row["doctor_name"] if rep_doc_row else "Dr. Sharma"
+        rep_doc_id = rep_doc_row.get("doctor_id") if rep_doc_row else "DOC-101"
         rep_consult = float(
             (docs_dept[0].get("avg_consult_mins") if docs_dept else None)
             or dept_avg_map.get(dname)
@@ -500,6 +536,7 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
                 sample_rows.append(
                     {
                         "department": dname,
+                        "doctor_id": q.get("doctor_id") or rep_doc_id,
                         "doctor_name": q.get("doctor_name") or rep_doc,
                         "appointment_time": q.get("appointment_time") or now_dt.strftime("%H:%M"),
                         "arrival_time": q.get("arrival_time") or now_dt.strftime("%H:%M"),
@@ -520,6 +557,7 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
             sample_rows.append(
                 {
                     "department": dname,
+                    "doctor_id": rep_doc_id,
                     "doctor_name": rep_doc,
                     "appointment_time": now_dt.strftime("%H:%M"),
                     "arrival_time": now_dt.strftime("%H:%M"),
@@ -542,7 +580,8 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
             else np.empty((0, len(FEATURE_NAMES)))
         )
         preds_d = _predict_wait_vector(model_info, X_dept, sample_rows)
-        pred_wait_d = round(float(np.mean(preds_d)), 1) if len(preds_d) else round(float(proc_df[proc_df["department"] == dname]["Actual_Waiting_Time"].mean() or 40.0), 1)
+        fallback_dept_mean = statistics.mean(hist_dept_waits[dname]) if hist_dept_waits[dname] else 40.0
+        pred_wait_d = round(float(np.mean(preds_d)), 1) if len(preds_d) else round(float(fallback_dept_mean), 1)
         dept_pred_waits.append(pred_wait_d)
 
         pred_dept_load = max(
@@ -595,7 +634,7 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
     else:
         predicted_avg_wait_mins = round(float(np.mean(dept_pred_waits)), 1) if dept_pred_waits else 0.0
 
-    # Genuine performance metrics from loaded model metadata/bundle only
+    # Genuine performance metrics from loaded primary (.mat) or validated fallback (.joblib) bundle only
     model_metrics = None
     best_metrics = None
     all_metrics = ref_bundle.get("allMetrics") or []
@@ -620,27 +659,14 @@ def _run_live_inference(db, model_info: dict, db_counts: dict) -> dict:
             "split_date": ref_bundle.get("splitDate"),
             "trained_at": ref_bundle.get("trainedAt"),
         }
-    elif model_info.get("mat_bundle"):
-        mb = model_info["mat_bundle"]
-        model_metrics = {
-            "best_model_name": mb.get("best_model_name", "MATLAB Trained Model"),
-            "MAE": mb.get("mae"),
-            "MSE": mb.get("mse"),
-            "RMSE": mb.get("rmse"),
-            "R2": mb.get("r2"),
-            "all_models": [],
-            "train_size": mb.get("train_size"),
-            "test_size": mb.get("test_size"),
-            "split_date": None,
-            "trained_at": mb.get("trained_at"),
-        }
 
     return {
         "configured": True,
         "sufficient_data": True,
         "status": "ready",
-        "model_status": "Model Ready (Active)",
+        "model_status": "MATLAB Primary Active" if not model_info.get("is_fallback") else "Model Ready (Validated Fallback)",
         "model_engine": model_info["engine"],
+        "is_fallback": bool(model_info.get("is_fallback")),
         "predicted_daily_patient_count": {
             "value": int(predicted_daily_count),
             "unit": "patients/day",
@@ -711,13 +737,14 @@ def get_predictive_analytics_payload(
                 "model_status": "Prediction model not configured",
                 "data_freshness": "Unavailable",
                 "live_counts": db_counts,
+                "error": model_info.get("error") or "Prediction model not configured.",
                 "message": (
-                    "Prediction model not configured. Generate models/smart_opd_predictive_bundle.joblib "
-                    "or upload matlab/outputs/smart_opd_model.mat."
+                    "Prediction model not configured. Provide a valid MATLAB smart_opd_model.mat "
+                    "or validated models/smart_opd_predictive_bundle.joblib."
                 ),
                 "last_prediction_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             },
-            200,
+            503,
         )
 
     now_mono = time.monotonic()

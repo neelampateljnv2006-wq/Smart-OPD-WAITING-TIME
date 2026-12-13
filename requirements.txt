@@ -1,9 +1,6 @@
 Flask>=3.0.0
+gunicorn>=22.0.0
 numpy>=2.0.0
-scipy>=1.14.0
-h5py>=3.11.0
-pandas>=2.2.0
 joblib>=1.4.0
 SQLAlchemy==2.0.36
-alembic>=1.13.0
-pg8000>=1.31.0
+pg8000>=1.31.8

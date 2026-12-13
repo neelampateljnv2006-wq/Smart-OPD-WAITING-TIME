@@ -1,0 +1,20 @@
+# Keep Vercel bundle ultra-light while preserving all local VS Code files
+backups/
+uploads/
+tests/
+alembic/
+alembic.ini
+matlab/
+db/*.db
+db/*.db-*
+data/opd_patient_data.csv
+data/audit_and_export.py
+scripts/
+requirements-local.txt
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.git/
+*.md

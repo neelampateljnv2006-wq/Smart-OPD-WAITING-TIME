@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import IntegrityError as SAIntegrityError
-from sqlalchemy.pool import QueuePool, StaticPool
+from sqlalchemy.pool import NullPool, QueuePool, StaticPool
 
 import config
 
@@ -84,13 +84,26 @@ def create_smart_engine(db_url: str = None):
         clean_query = urlencode({k: v[0] for k, v in qs.items()})
         url = urlunsplit((parts.scheme, parts.netloc, parts.path, clean_query, parts.fragment))
 
+    if config.IS_SERVERLESS:
+        return create_engine(
+            url,
+            poolclass=NullPool,
+            pool_pre_ping=True,
+            connect_args=connect_args,
+            future=True,
+        )
+
+    pool_size = min(config.DB_POOL_SIZE, 3) if config.IS_RENDER else config.DB_POOL_SIZE
+    max_overflow = min(config.DB_MAX_OVERFLOW, 5) if config.IS_RENDER else config.DB_MAX_OVERFLOW
+    pool_recycle = min(config.DB_POOL_RECYCLE, 300) if config.IS_RENDER else config.DB_POOL_RECYCLE
+
     return create_engine(
         url,
         poolclass=QueuePool,
-        pool_size=config.DB_POOL_SIZE,
-        max_overflow=config.DB_MAX_OVERFLOW,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
         pool_timeout=config.DB_POOL_TIMEOUT,
-        pool_recycle=config.DB_POOL_RECYCLE,
+        pool_recycle=pool_recycle,
         pool_pre_ping=True,
         connect_args=connect_args,
         future=True,

@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: smart-opd-preview
+    runtime: python
+    plan: free
+    branch: feat/automated-predictive-analytics
+    autoDeploy: false
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SMART_OPD_ENV
+        value: production
+      - key: FLASK_DEBUG
+        value: "0"
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
+      - key: FORCE_HSTS
+        value: "1"
+      - key: STORAGE_BACKEND
+        value: supabase
+      - key: SUPABASE_STORAGE_BUCKET
+        value: smart-opd-reports-preview
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: DB_POOL_TIMEOUT
+        value: "30"
+      - key: DB_POOL_RECYCLE
+        value: "300"
+      - key: SESSION_TIMEOUT_MINS
+        value: "30"
+      - key: USE_SQLALCHEMY_DAL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: SMART_OPD_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

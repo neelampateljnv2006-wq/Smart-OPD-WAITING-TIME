@@ -74,8 +74,8 @@ async function handlePredict(e) {
             expected_consult_mins: Number(document.getElementById("pred-consult").value)
         });
 
-        badge.className = "badge badge-teal";
-        badge.textContent = `MATLAB: ${res.model_used}`;
+        badge.className = res.is_fallback ? "badge badge-moderate" : "badge badge-teal";
+        badge.textContent = res.is_fallback ? `Fallback: ${res.model_used}` : `MATLAB: ${res.model_used}`;
 
         out.innerHTML = `
             <div style="display:grid;gap:1rem;">

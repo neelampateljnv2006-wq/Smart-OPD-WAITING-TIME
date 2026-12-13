@@ -9,13 +9,22 @@ from werkzeug.utils import secure_filename
 import config
 from db.database import table_exists
 from services.auth_service import normalize_unique_id, record_audit_log
+from services.storage_service import (
+    StorageBackendError,
+    StorageConfigurationError,
+    save_report_bytes,
+)
 
 ALLOWED_REPORT_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".csv", ".doc", ".docx"}
 
 
 def ensure_medical_history_tables(conn: sqlite3.Connection):
     """Idempotently create digital medical profile, consultation, prescription & report tables."""
-    os.makedirs(config.UPLOADS_DIR, exist_ok=True)
+    if not config.IS_CLOUD_EPHEMERAL:
+        try:
+            os.makedirs(config.UPLOADS_DIR, exist_ok=True)
+        except OSError:
+            pass
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS patient_medical_profiles (
@@ -351,10 +360,20 @@ def save_uploaded_medical_report(conn: sqlite3.Connection, patient_id: str, file
     if ext not in ALLOWED_REPORT_EXTS:
         return None, (f"Unsupported file extension '{ext}'. Allowed: {', '.join(sorted(ALLOWED_REPORT_EXTS))}", 400)
 
-    os.makedirs(config.UPLOADS_DIR, exist_ok=True)
+    raw_bytes = file_storage.read()
+    if not raw_bytes:
+        return None, ("Uploaded report file is empty.", 400)
+
     stored_name = f"{pid}_{uuid.uuid4().hex[:10]}{ext}"
-    save_path = os.path.join(config.UPLOADS_DIR, stored_name)
-    file_storage.save(save_path)
+    try:
+        stored_ref = save_report_bytes(
+            "medical_reports",
+            stored_name,
+            raw_bytes,
+            getattr(file_storage, "mimetype", None),
+        )
+    except (StorageConfigurationError, StorageBackendError) as exc:
+        return None, (str(exc), 503)
 
     rep_ref = f"REP-{dt.datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
     conn.execute(
@@ -363,7 +382,7 @@ def save_uploaded_medical_report(conn: sqlite3.Connection, patient_id: str, file
             report_ref, patient_id, report_type, title, original_filename, stored_filename, uploaded_by_uid, is_released
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
         """,
-        (rep_ref, pid, (report_type or "Consultation Summary").strip(), (title or safe_orig).strip(), safe_orig, stored_name, actor_uid),
+        (rep_ref, pid, (report_type or "Consultation Summary").strip(), (title or safe_orig).strip(), safe_orig, stored_ref, actor_uid),
     )
     record_audit_log(conn, actor_uid, actor_role, "UPLOAD_MEDICAL_REPORT", "medical_reports", rep_ref, f"patient={pid}")
     conn.commit()

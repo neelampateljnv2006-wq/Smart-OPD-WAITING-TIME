@@ -6,6 +6,7 @@
     let currentPayload = null;
     let trendMode = "wait";
     let pollTimer = null;
+    let isLoadingPa = false;
 
     function esc(s) {
         return String(s ?? "")
@@ -282,6 +283,8 @@
     }
 
     async function loadPredictiveAnalytics(forceRefresh) {
+        if (isLoadingPa) return;
+        isLoadingPa = true;
         const url = forceRefresh
             ? "/api/predictive-analytics?refresh=1"
             : "/api/predictive-analytics";
@@ -291,14 +294,14 @@
             currentPayload = data;
             applyStatusBadges(data);
 
-            if (!resp.ok || data.status === "db_unavailable" || data.status === "error") {
-                setBanner("danger", `<strong>Service Notice:</strong> ${esc(data.error || "Unable to fetch predictions right now.")}`);
+            if (!data.configured || data.status === "not_configured") {
+                setBanner("warning", `<strong>Prediction model not configured:</strong> ${esc(data.message || data.error || "No trained MATLAB/.mat or validated Joblib model was found.")}`);
                 resetUnavailableKpis(data);
                 return;
             }
 
-            if (!data.configured || data.status === "not_configured") {
-                setBanner("warning", `<strong>Prediction model not configured:</strong> ${esc(data.message || "No trained predictive artifact was found.")}`);
+            if (!resp.ok || data.status === "db_unavailable" || data.status === "error") {
+                setBanner("danger", `<strong>Service Notice:</strong> ${esc(data.error || "Unable to fetch predictions right now.")}`);
                 resetUnavailableKpis(data);
                 return;
             }
@@ -313,6 +316,8 @@
             renderReadyPayload(data);
         } catch (err) {
             setBanner("danger", `<strong>Network Notice:</strong> Could not reach automated predictive analytics endpoint.`);
+        } finally {
+            isLoadingPa = false;
         }
     }
 
@@ -330,6 +335,12 @@
                     if (res.ok && data.status === "ready") {
                         setBanner("", "");
                         renderReadyPayload(data);
+                        if (window.SmartOpdLive && typeof window.SmartOpdLive.notifyLiveUpdate === "function") {
+                            window.SmartOpdLive.notifyLiveUpdate("predictive_refresh");
+                        }
+                    } else if (!data.configured || data.status === "not_configured") {
+                        setBanner("warning", `<strong>Prediction model not configured:</strong> ${esc(data.message || data.error || "No trained model configured.")}`);
+                        resetUnavailableKpis(data);
                     } else {
                         await loadPredictiveAnalytics(true);
                     }
@@ -357,17 +368,18 @@
 
         // Automatically recompute whenever live OPD queue/patient actions broadcast an update
         if (window.SmartOpdLive && typeof window.SmartOpdLive.onUpdate === "function") {
-            window.SmartOpdLive.onUpdate(() => {
+            window.SmartOpdLive.onUpdate((_data, reason) => {
+                if (reason === "predictive_refresh") return;
                 loadPredictiveAnalytics(false);
             });
         }
 
-        // Lightweight scheduled polling (20s) cleanly honoring backend DB-fingerprint cache
+        // Lightweight scheduled polling (60s) cleanly honoring backend DB-fingerprint cache
         pollTimer = setInterval(() => {
             if (document.visibilityState !== "hidden") {
                 loadPredictiveAnalytics(false);
             }
-        }, 20000);
+        }, 60000);
     }
 
     document.addEventListener("DOMContentLoaded", () => {

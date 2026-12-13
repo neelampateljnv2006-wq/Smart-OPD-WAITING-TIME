@@ -314,7 +314,10 @@ class SmartOpdTestCase(unittest.TestCase):
 
     def test_strict_matlab_prediction_without_runtime_returns_503(self):
         self._login_doctor()
-        resp = self.client.post("/api/predict", json={
+        from unittest.mock import patch
+        from services import predictive_trainer
+
+        payload_req = {
             "department": "Cardiology",
             "doctor_id": "DOC-111",
             "appointment_time": "10:00",
@@ -324,12 +327,24 @@ class SmartOpdTestCase(unittest.TestCase):
             "doctor_availability": 1,
             "emergency_cases": 0,
             "expected_consult_mins": 16,
-        })
-        # On a machine without MATLAB installed, strict mode returns 503 with explicit gap info
-        self.assertEqual(resp.status_code, 503)
-        payload = resp.get_json()
-        self.assertTrue(payload["strict_matlab_mode"])
-        self.assertFalse(payload["matlab_status"]["matlab_installed"])
+        }
+
+        # 1. With validated Joblib fallback present (no local MATLAB / .mat), /api/predict serves validated fallback
+        resp_fb = self.client.post("/api/predict", json=payload_req)
+        self.assertEqual(resp_fb.status_code, 200)
+        fb_json = resp_fb.get_json()
+        self.assertTrue(fb_json["is_fallback"])
+        self.assertIn("Joblib Validated Fallback", fb_json["model_used"])
+
+        # 2. When neither MATLAB/.mat nor a validated Joblib bundle exists, return HTTP 503 (never fake predictions)
+        missing_joblib = os.path.join(self.tmp_dir, "missing_bundle.joblib")
+        with patch.object(predictive_trainer, "JOBLIB_MODEL_PATH", missing_joblib):
+            resp = self.client.post("/api/predict", json=payload_req)
+            self.assertEqual(resp.status_code, 503)
+            payload = resp.get_json()
+            self.assertTrue(payload["strict_matlab_mode"])
+            self.assertFalse(payload["matlab_status"]["matlab_installed"])
+            self.assertFalse(payload["matlab_status"]["prediction_ready"])
 
     def test_analytics_endpoint(self):
         self._login_doctor()
