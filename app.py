@@ -20,15 +20,38 @@ from services.auth_service import (
     STAFF_ROLES,
     VALID_ROLES,
     authenticate_account,
+    bootstrap_super_admin,
     change_account_password,
     confirm_password_reset,
+    create_doctor_by_admin,
+    create_hospital_admin_account,
     generate_unique_patient_id,
     issue_password_reset_token,
     normalize_unique_id,
     record_audit_log,
     request_self_password_reset,
+    request_self_service_otp,
     signup_patient_with_issued_id,
     sync_single_doctor_account,
+    update_account_governance_status,
+    verify_self_service_otp,
+)
+from services.super_admin_service import (
+    create_hospital,
+    create_super_admin_backup,
+    export_db_table_csv,
+    get_record_with_relationships,
+    get_sanitized_system_config,
+    get_super_admin_overview,
+    list_audit_logs,
+    list_db_tables_summary,
+    list_governance_users,
+    list_hospitals,
+    list_verified_backups,
+    query_db_table_records,
+    restore_super_admin_backup,
+    update_db_record_safe,
+    update_hospital,
 )
 from services.catalog_service import DEPARTMENT_CHECKUPS_CATALOG
 from services.treatments_service import (
@@ -165,7 +188,7 @@ def enforce_session_timeout_csrf_and_password_policy():
     if request.path.startswith("/static/"):
         return None
 
-    # 1. Idle session expiration check
+    # 1. Idle session expiration & real-time session_version / deactivation validation
     now_ts = int(time.time())
     if session.get("unique_id") and session.get("role"):
         last_ts = session.get("last_activity_ts")
@@ -183,6 +206,27 @@ def enforce_session_timeout_csrf_and_password_policy():
             if request.path.startswith("/api/"):
                 return jsonify({"error": "Session expired due to inactivity. Please sign in again.", "session_expired": True}), 401
             return redirect(url_for("page_auth", mode="patient", reason="expired"))
+        try:
+            db = get_db()
+            acct_chk = db.execute(
+                "SELECT is_active, account_status, session_version, role, hospital_id FROM user_accounts WHERE UPPER(unique_id) = UPPER(?)",
+                (session.get("unique_id"),),
+            ).fetchone()
+            sess_ver = int(session.get("session_version") or 1)
+            db_ver = int(acct_chk["session_version"] or 1) if acct_chk else -1
+            db_active = (int(acct_chk["is_active"]) if acct_chk["is_active"] is not None else 1) if acct_chk else 0
+            db_status = (acct_chk["account_status"] or "active").strip().lower() if acct_chk else "missing"
+            if not acct_chk or db_active == 0 or db_status != "active" or db_ver != sess_ver:
+                uid = session.get("unique_id")
+                role = session.get("role")
+                record_audit_log(db, uid, role, "SESSION_INVALIDATED", "user_accounts", uid, f"status={db_status} ver={db_ver}/{sess_ver}")
+                db.commit()
+                session.clear()
+                if request.path.startswith("/api/"):
+                    return jsonify({"error": "Your session was invalidated (password reset or account status change). Please sign in again.", "session_invalidated": True}), 401
+                return redirect(url_for("page_auth", mode="patient", reason="invalidated"))
+        except Exception:
+            pass
         session["last_activity_ts"] = now_ts
         session.permanent = True
 
@@ -271,16 +315,26 @@ def _current_session_user() -> dict:
     role = session.get("role")
     uid = session.get("unique_id")
     if not role or not uid:
-        return {"authenticated": False, "role": None, "unique_id": None, "doctor_id": None, "display_name": None, "department": None, "must_change_password": False}
+        return {"authenticated": False, "role": None, "unique_id": None, "doctor_id": None, "hospital_id": None, "display_name": None, "department": None, "must_change_password": False}
     return {
         "authenticated": True,
         "role": role,
         "unique_id": uid,
         "doctor_id": session.get("doctor_id"),
+        "hospital_id": session.get("hospital_id") or "HOSP-001",
         "display_name": session.get("display_name") or uid,
         "department": session.get("department"),
         "must_change_password": bool(session.get("must_change_password")),
     }
+
+
+def _role_matches(user_role: str, allowed_roles: tuple) -> bool:
+    if user_role in allowed_roles:
+        return True
+    # Super Admin retains system-wide oversight across Hospital Admin modules unless explicitly excluded
+    if user_role == "super_admin" and "admin" in allowed_roles:
+        return True
+    return False
 
 
 def require_auth_api(fn):
@@ -300,7 +354,7 @@ def require_roles_api(*allowed_roles):
             u = _current_session_user()
             if not u["authenticated"]:
                 return jsonify({"error": "Authentication required. Please sign in cleanly."}), 401
-            if u["role"] not in allowed_roles:
+            if not _role_matches(u["role"], allowed_roles):
                 try:
                     db = get_db()
                     record_audit_log(db, u["unique_id"], u["role"], "ACCESS_DENIED", "api", request.path, f"required={','.join(allowed_roles)}")
@@ -319,7 +373,7 @@ def require_doctor_api(fn):
         u = _current_session_user()
         if not u["authenticated"]:
             return jsonify({"error": "Clinical staff authentication required. Please sign in as a Doctor."}), 401
-        if u["role"] not in ("doctor", "admin"):
+        if u["role"] not in ("doctor", "admin", "super_admin"):
             return jsonify({"error": "Access restricted to authenticated clinical staff. Patients can only access their own records."}), 403
         return fn(*args, **kwargs)
     return wrapper
@@ -327,6 +381,7 @@ def require_doctor_api(fn):
 
 def _default_home_for_role(role: str) -> str:
     return {
+        "super_admin": "/super-admin.html",
         "admin": "/dashboard.html",
         "doctor": "/queue.html",
         "receptionist": "/queue.html",
@@ -340,13 +395,13 @@ def _roles_page_guard(template_name: str, page_path: str, *allowed_roles):
     u = _current_session_user()
     if not u["authenticated"]:
         return redirect(url_for("page_auth", mode="doctor", next=page_path))
-    if u["role"] not in allowed_roles:
+    if not _role_matches(u["role"], allowed_roles):
         return redirect(_default_home_for_role(u["role"]))
     return render_template(template_name)
 
 
 def _doctor_page_guard(template_name: str, page_path: str):
-    return _roles_page_guard(template_name, page_path, "doctor", "admin")
+    return _roles_page_guard(template_name, page_path, "doctor", "admin", "super_admin")
 
 
 def get_db():
@@ -453,7 +508,7 @@ def api_health():
         "database": "postgresql" if (config.USE_SQLALCHEMY_DAL and config.get_database_url().startswith("postgresql")) else "sqlite",
         "visits_count": visits_count,
         "auth": u,
-        "matlab": get_sanitized_matlab_status(include_staff_details=(u["role"] == "doctor")),
+        "matlab": get_sanitized_matlab_status(include_staff_details=(u["role"] in ("doctor", "admin", "super_admin"))),
     })
 
 
@@ -543,6 +598,8 @@ def api_auth_signup():
         confirm_password=data.get("confirm_password"),
         patient_name=data.get("patient_name"),
         consent_given=data.get("consent_given", True),
+        email=data.get("email"),
+        mobile=data.get("mobile"),
     )
     if err:
         return jsonify({"error": err[0]}), err[1]
@@ -552,6 +609,8 @@ def api_auth_signup():
     session["role"] = "patient"
     session["unique_id"] = acct["unique_id"]
     session["doctor_id"] = None
+    session["hospital_id"] = acct.get("hospital_id") or "HOSP-001"
+    session["session_version"] = int(acct.get("session_version") or 1)
     session["display_name"] = acct["display_name"]
     session["department"] = acct["department"]
     session["must_change_password"] = False
@@ -573,7 +632,7 @@ def api_auth_login():
     login_id = data.get("unique_id") or data.get("login_id") or data.get("doctor_id") or ""
     password = data.get("password") or ""
     expected_role = (data.get("role") or "").strip().lower() or None
-    if expected_role not in (None, "patient", "doctor", "staff", "admin", "receptionist", "pharmacist", "lab_tech"):
+    if expected_role not in (None, "patient", "doctor", "staff", "admin", "super_admin", "receptionist", "pharmacist", "lab_tech"):
         expected_role = None
 
     acct, err = authenticate_account(db, login_id, password, expected_role=expected_role, client_ip=_client_ip())
@@ -586,6 +645,8 @@ def api_auth_login():
     session["role"] = acct["role"]
     session["unique_id"] = acct["unique_id"]
     session["doctor_id"] = acct["doctor_id"] if acct["role"] == "doctor" else None
+    session["hospital_id"] = acct.get("hospital_id") or "HOSP-001"
+    session["session_version"] = int(acct.get("session_version") or 1)
     session["display_name"] = acct["display_name"]
     session["department"] = acct["department"]
     session["must_change_password"] = must_change
@@ -628,6 +689,7 @@ def api_auth_change_password():
         return jsonify({"error": err[0]}), err[1]
 
     session["must_change_password"] = False
+    session["session_version"] = int(updated.get("session_version") or 1)
     session["last_activity_ts"] = int(time.time())
     session["csrf_token"] = secrets.token_urlsafe(32)
     return jsonify({
@@ -648,7 +710,7 @@ def api_password_reset_request():
 
 
 @app.route("/api/auth/password-reset/admin-issue", methods=["POST"])
-@require_roles_api("admin", "doctor", "receptionist")
+@require_roles_api("super_admin", "admin", "doctor", "receptionist")
 def api_password_reset_admin_issue():
     db = get_db()
     u = _current_session_user()
@@ -659,6 +721,7 @@ def api_password_reset_admin_issue():
         actor_uid=u["unique_id"],
         actor_role=u["role"],
         client_ip=_client_ip(),
+        actor_hospital_id=u.get("hospital_id"),
     )
     if err:
         return jsonify({"error": err[0]}), err[1]
@@ -682,6 +745,77 @@ def api_password_reset_confirm():
     if err:
         return jsonify({"error": err[0]}), err[1]
     return jsonify({"message": f"Password reset completed cleanly for {res['unique_id']}. You may now sign in."})
+
+
+@app.route("/api/auth/forgot-password/request", methods=["POST"])
+def api_forgot_password_request():
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    res, err = request_self_service_otp(
+        db,
+        raw_uid=data.get("unique_id") or "",
+        contact_value=data.get("contact") or data.get("email") or data.get("mobile") or "",
+        client_ip=_client_ip(),
+        otp_delivery_hook=getattr(app, "otp_delivery_hook", None),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify(res)
+
+
+@app.route("/api/auth/forgot-password/verify-otp", methods=["POST"])
+def api_forgot_password_verify_otp():
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    res, err = verify_self_service_otp(
+        db,
+        raw_uid=data.get("unique_id") or "",
+        otp_code=data.get("otp") or "",
+        client_ip=_client_ip(),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": "OTP verified cleanly. Set your new strong password.", **res})
+
+
+@app.route("/api/auth/forgot-password/confirm", methods=["POST"])
+def api_forgot_password_confirm():
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    res, err = confirm_password_reset(
+        db,
+        raw_uid=data.get("unique_id") or "",
+        raw_token=data.get("reset_token") or "",
+        new_password=data.get("new_password") or "",
+        confirm_password=data.get("confirm_password"),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": f"Password reset completed cleanly for {res['unique_id']}. All prior sessions have been invalidated."})
+
+
+@app.route("/api/auth/super-admin/bootstrap", methods=["POST"])
+def api_super_admin_bootstrap():
+    """Env-token-gated one-time setup endpoint; permanently disabled once initialized or if setup token is unset."""
+    expected_setup_token = (os.environ.get("SMART_OPD_SETUP_TOKEN") or "").strip()
+    data = request.get_json(silent=True) or {}
+    provided_token = (data.get("setup_token") or request.headers.get("X-Setup-Token") or "").strip()
+    if not expected_setup_token or not provided_token or not hmac.compare_digest(expected_setup_token, provided_token):
+        return jsonify({"error": "Super Admin bootstrap requires valid SMART_OPD_SETUP_TOKEN authorization."}), 403
+
+    db = get_db()
+    res, err = bootstrap_super_admin(
+        db,
+        unique_id=data.get("unique_id") or "SUPER-01",
+        display_name=data.get("display_name") or "",
+        password=data.get("password") or "",
+        email=data.get("email") or "",
+        mobile=data.get("mobile") or "",
+        confirm_password=data.get("confirm_password"),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": f"Super Admin '{res['unique_id']}' initialized cleanly.", "super_admin": res}), 201
 
 
 @app.route("/api/auth/logout", methods=["POST"])
@@ -1437,6 +1571,7 @@ def api_get_doctors():
 @require_doctor_api
 def api_add_doctor():
     db = get_db()
+    u = _current_session_user()
     data = request.get_json(silent=True) or {}
     doctor_name = (data.get("doctor_name") or "").strip()
     dept_name = (data.get("department_name") or "").strip()
@@ -1444,6 +1579,9 @@ def api_add_doctor():
     status = (data.get("status") or "Available").strip()
     is_available = int(data.get("is_available", 1))
     capacity = int(data.get("max_daily_capacity") or 30)
+    hospital_id = normalize_unique_id(data.get("hospital_id") or u.get("hospital_id") or "HOSP-001")
+    if u["role"] == "admin" and hospital_id != normalize_unique_id(u.get("hospital_id") or "HOSP-001"):
+        return jsonify({"error": "Hospital Admin can only add doctors inside their authorized hospital."}), 403
 
     if not doctor_name or not dept_name:
         return jsonify({"error": "Doctor name and department are required."}), 400
@@ -1456,18 +1594,31 @@ def api_add_doctor():
     d_nums = [int(str(r[0])[4:]) for r in d_rows if len(str(r[0])) > 4 and str(r[0])[4:].isdigit()]
     last_id = max(d_nums) if d_nums else None
     doctor_id = (data.get("doctor_id") or f"DOC-{(last_id or 117) + 1}").strip()
+    email = (data.get("email") or "").strip() or None
+    mobile = (data.get("mobile") or data.get("contact_phone") or "").strip() or "+91-20-4000-0100"
 
     try:
         db.execute(
             """
             INSERT INTO doctors (
-                doctor_id, doctor_name, department_id, department_name,
-                specialization, status, is_available, max_daily_capacity
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                doctor_id, doctor_name, hospital_id, department_id, department_name,
+                specialization, status, is_available, max_daily_capacity,
+                contact_phone, email, account_status, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
             """,
-            (doctor_id, doctor_name, dept["id"], dept_name, specialization, status, is_available, capacity),
+            (doctor_id, doctor_name, hospital_id, dept["id"], dept_name, specialization, status, is_available, capacity, mobile, email, u["unique_id"]),
         )
-        sync_single_doctor_account(db, doctor_id, doctor_name, dept_name)
+        sync_single_doctor_account(
+            db,
+            doctor_id,
+            doctor_name,
+            dept_name,
+            hospital_id=hospital_id,
+            email=email,
+            mobile=mobile,
+            created_by=u["unique_id"],
+        )
+        record_audit_log(db, u["unique_id"], u["role"], "DOCTOR_CREATED", "doctors", doctor_id, f"hospital={hospital_id} dept={dept_name}")
         db.commit()
     except DB_INTEGRITY_ERRORS as exc:
         return jsonify({"error": f"Doctor already exists or duplicate ID: {exc}"}), 409
@@ -2309,7 +2460,7 @@ def api_get_patient_medical_history(patient_id):
     if u["role"] == "patient" and normalize_unique_id(patient_id) != normalize_unique_id(u["unique_id"]):
         return jsonify({"error": "Access denied. Patients can only inspect their own digital medical history."}), 403
     db = get_db()
-    include_unreleased = u["role"] in ("doctor", "admin", "lab_tech")
+    include_unreleased = u["role"] in ("doctor", "admin", "super_admin", "lab_tech")
     history = get_full_medical_history(db, patient_id, include_unreleased_labs=include_unreleased)
     if not history:
         return jsonify({"error": f"Patient '{patient_id}' not found."}), 404
@@ -2589,7 +2740,7 @@ def laboratory_page():
 def api_lab_tests():
     db = get_db()
     if request.method == "POST":
-        if session.get("role") not in ("lab_tech", "admin"):
+        if session.get("role") not in ("lab_tech", "admin", "super_admin"):
             return jsonify({"error": "Only Lab Technicians or Admin can add lab tests."}), 403
         data = request.get_json(silent=True) or {}
         test, err = add_lab_test(db, data, session.get("unique_id"), session.get("role"))
@@ -2715,6 +2866,287 @@ def api_refresh_predictive_analytics():
     resp = jsonify(payload)
     resp.headers["Cache-Control"] = "no-store"
     return resp, status
+
+
+# ==============================================================================
+# HOSPITAL ADMIN DOCTOR MANAGEMENT & SUPER ADMIN GOVERNANCE CONSOLE
+# ==============================================================================
+
+@app.route("/api/hospital-admin/doctors", methods=["GET", "POST"])
+@require_roles_api("admin", "super_admin")
+def api_hospital_admin_doctors():
+    db = get_db()
+    u = _current_session_user()
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        doc, err = create_doctor_by_admin(db, u["unique_id"], u["role"], u.get("hospital_id"), data)
+        if err:
+            return jsonify({"error": err[0]}), err[1]
+        return jsonify({"message": f"Doctor {doc['doctor_name']} ({doc['doctor_id']}) authorized & registered.", "doctor": doc}), 201
+
+    hosp_filter = normalize_unique_id(request.args.get("hospital_id") or "") if u["role"] == "super_admin" else normalize_unique_id(u.get("hospital_id") or "HOSP-001")
+    clauses = ["1=1"]
+    params = []
+    if hosp_filter:
+        clauses.append("d.hospital_id = ?")
+        params.append(hosp_filter)
+    rows = db.execute(
+        f"""
+        SELECT d.doctor_id, d.doctor_name, d.hospital_id, d.department_name, d.specialization,
+               d.status, d.is_available, d.contact_phone, d.email, d.account_status,
+               d.created_by, d.created_at, ua.is_active AS login_active, ua.last_login_at
+        FROM doctors d
+        LEFT JOIN user_accounts ua ON ua.unique_id = d.doctor_id
+        WHERE {' AND '.join(clauses)}
+        ORDER BY d.doctor_id ASC
+        """,
+        params,
+    ).fetchall()
+    return jsonify({"doctors": [dict(r) for r in rows], "hospital_id": hosp_filter or "ALL"})
+
+
+@app.route("/api/hospital-admin/users/<target_uid>/status", methods=["POST"])
+@require_roles_api("admin", "super_admin")
+def api_hospital_admin_user_status(target_uid):
+    db = get_db()
+    u = _current_session_user()
+    data = request.get_json(silent=True) or {}
+    res, err = update_account_governance_status(
+        db,
+        u["unique_id"],
+        u["role"],
+        target_uid,
+        data.get("account_status") or "",
+        actor_hospital_id=u.get("hospital_id"),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": f"Account {res['unique_id']} updated to {res['account_status']}.", "account": res})
+
+
+@app.route("/super-admin.html")
+def page_super_admin():
+    return _roles_page_guard("super_admin.html", "/super-admin.html", "super_admin")
+
+
+@app.route("/api/super-admin/overview", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_overview():
+    db = get_db()
+    return jsonify(get_super_admin_overview(db))
+
+
+@app.route("/api/super-admin/hospitals", methods=["GET", "POST"])
+@require_roles_api("super_admin")
+def api_super_admin_hospitals():
+    db = get_db()
+    u = _current_session_user()
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        hosp, err = create_hospital(db, u["unique_id"], u["role"], data)
+        if err:
+            return jsonify({"error": err[0]}), err[1]
+        return jsonify({"message": f"Hospital {hosp['name']} ({hosp['hospital_id']}) created.", "hospital": hosp}), 201
+    return jsonify({"hospitals": list_hospitals(db)})
+
+
+@app.route("/api/super-admin/hospitals/<hospital_id>", methods=["PATCH", "POST"])
+@require_roles_api("super_admin")
+def api_super_admin_update_hospital(hospital_id):
+    db = get_db()
+    u = _current_session_user()
+    data = request.get_json(silent=True) or {}
+    hosp, err = update_hospital(db, u["unique_id"], u["role"], hospital_id, data)
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": f"Hospital {hosp['hospital_id']} updated.", "hospital": hosp})
+
+
+@app.route("/api/super-admin/hospital-admins", methods=["GET", "POST"])
+@require_roles_api("super_admin")
+def api_super_admin_hospital_admins():
+    db = get_db()
+    u = _current_session_user()
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        acct, err = create_hospital_admin_account(
+            db,
+            actor_uid=u["unique_id"],
+            actor_role=u["role"],
+            display_name=data.get("display_name") or "",
+            hospital_id=data.get("hospital_id") or "HOSP-001",
+            email=data.get("email") or "",
+            mobile=data.get("mobile") or "",
+            requested_uid=data.get("unique_id"),
+            initial_password=data.get("initial_password"),
+            activate_immediately=bool(data.get("activate_immediately", True)),
+        )
+        if err:
+            return jsonify({"error": err[0]}), err[1]
+        return jsonify({"message": f"Hospital Admin {acct['unique_id']} created ({acct['account_status']}).", "admin": acct}), 201
+    return jsonify(list_governance_users(db, role_filter="admin", per_page=100))
+
+
+@app.route("/api/super-admin/users", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_users():
+    db = get_db()
+    return jsonify(
+        list_governance_users(
+            db,
+            role_filter=request.args.get("role", ""),
+            hospital_filter=request.args.get("hospital_id", ""),
+            status_filter=request.args.get("status", ""),
+            search=request.args.get("q") or request.args.get("search") or "",
+            page=int(request.args.get("page") or 1),
+            per_page=int(request.args.get("per_page") or 50),
+        )
+    )
+
+
+@app.route("/api/super-admin/users/<target_uid>/status", methods=["POST"])
+@require_roles_api("super_admin")
+def api_super_admin_user_status(target_uid):
+    db = get_db()
+    u = _current_session_user()
+    data = request.get_json(silent=True) or {}
+    res, err = update_account_governance_status(
+        db,
+        u["unique_id"],
+        u["role"],
+        target_uid,
+        data.get("account_status") or "",
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": f"Account {res['unique_id']} set to {res['account_status']}.", "account": res})
+
+
+@app.route("/api/super-admin/db/tables", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_db_tables():
+    db = get_db()
+    return jsonify({"tables": list_db_tables_summary(db)})
+
+
+@app.route("/api/super-admin/db/table/<table_name>", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_db_table_records(table_name):
+    db = get_db()
+    res, err = query_db_table_records(
+        db,
+        table_name=table_name,
+        page=int(request.args.get("page") or 1),
+        per_page=int(request.args.get("per_page") or 25),
+        search=request.args.get("q") or request.args.get("search") or "",
+        hospital_id=request.args.get("hospital_id", ""),
+        department=request.args.get("department", ""),
+        doctor_id=request.args.get("doctor_id", ""),
+        patient_id=request.args.get("patient_id", ""),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify(res)
+
+
+@app.route("/api/super-admin/db/record/<table_name>/<record_id>", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_db_record_detail(table_name, record_id):
+    db = get_db()
+    res, err = get_record_with_relationships(db, table_name, record_id)
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify(res)
+
+
+@app.route("/api/super-admin/db/record/<table_name>/<record_id>/update", methods=["POST"])
+@require_roles_api("super_admin")
+def api_super_admin_db_record_update(table_name, record_id):
+    db = get_db()
+    u = _current_session_user()
+    data = request.get_json(silent=True) or {}
+    res, err = update_db_record_safe(
+        db,
+        u["unique_id"],
+        u["role"],
+        table_name,
+        record_id,
+        updates=data.get("updates") or {},
+        confirmed=bool(data.get("confirmed")),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": f"Record {record_id} in {table_name} updated cleanly.", **res})
+
+
+@app.route("/api/super-admin/db/export", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_db_export():
+    db = get_db()
+    u = _current_session_user()
+    tbl = (request.args.get("table") or "opd_visits").strip().lower()
+    raw, err = export_db_table_csv(db, u["unique_id"], u["role"], tbl)
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return Response(
+        raw,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="smart_opd_{tbl}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.route("/api/super-admin/backups", methods=["GET", "POST"])
+@require_roles_api("super_admin")
+def api_super_admin_backups():
+    db = get_db()
+    u = _current_session_user()
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        res = create_super_admin_backup(db, u["unique_id"], u["role"], label=data.get("label") or "super_admin")
+        return jsonify({"message": f"Verified backup '{res['backup_name']}' created ({res['total_rows']} rows).", "backup": res}), 201
+    return jsonify({"backups": list_verified_backups()})
+
+
+@app.route("/api/super-admin/backups/restore", methods=["POST"])
+@require_roles_api("super_admin")
+def api_super_admin_backup_restore():
+    db = get_db()
+    u = _current_session_user()
+    data = request.get_json(silent=True) or {}
+    res, err = restore_super_admin_backup(
+        db,
+        u["unique_id"],
+        u["role"],
+        backup_name=data.get("backup_name") or "",
+        confirm_phrase=data.get("confirm_phrase") or "",
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"message": "Verified database backup restored cleanly.", "restore": res})
+
+
+@app.route("/api/super-admin/audit-logs", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_audit_logs():
+    db = get_db()
+    return jsonify(
+        list_audit_logs(
+            db,
+            search=request.args.get("q") or request.args.get("search") or "",
+            action=request.args.get("action", ""),
+            page=int(request.args.get("page") or 1),
+            per_page=int(request.args.get("per_page") or 50),
+        )
+    )
+
+
+@app.route("/api/super-admin/config", methods=["GET"])
+@require_roles_api("super_admin")
+def api_super_admin_config():
+    return jsonify({"config": get_sanitized_system_config()})
 
 
 @app.errorhandler(404)

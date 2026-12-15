@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Super Admin Governance Console — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Super Admin Governance &amp; System Control</h1>
+                <p>System owner console: Hospital &amp; Admin authorization, Doctor ID governance, Database Explorer, Backups, Audit Logs, and MATLAB Predictive Analytics.</p>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+                <a href="/analytics.html" class="btn btn-secondary">MATLAB Analytics</a>
+                <a href="/api/export-opd?format=csv" class="btn btn-secondary">Export OPD CSV</a>
+                <button type="button" id="sa-refresh-all-btn" class="btn btn-primary">Refresh Console</button>
+            </div>
+        </div>
+
+        <!-- Top Governance KPIs -->
+        <section class="grid-6 mb-3">
+            <div class="kpi-card">
+                <div class="kpi-label">Total Hospitals</div>
+                <div class="kpi-value" id="sa-kpi-hospitals">—</div>
+                <div class="kpi-sub">Registered campuses</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Hospital Admins</div>
+                <div class="kpi-value" id="sa-kpi-admins">—</div>
+                <div class="kpi-sub" id="sa-kpi-admins-sub">Authorized admins</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Total Doctors</div>
+                <div class="kpi-value" id="sa-kpi-doctors">—</div>
+                <div class="kpi-sub">Linked DOC IDs</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Total Patients</div>
+                <div class="kpi-value" id="sa-kpi-patients">—</div>
+                <div class="kpi-sub" id="sa-kpi-pat-accts">Portal accounts</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">OPD Visits</div>
+                <div class="kpi-value" id="sa-kpi-visits">—</div>
+                <div class="kpi-sub" id="sa-kpi-queue">Active queue</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Database Health</div>
+                <div class="kpi-value" id="sa-kpi-db-engine" style="font-size:1.25rem;">—</div>
+                <div class="kpi-sub" id="sa-kpi-db-sub">Checking connection...</div>
+            </div>
+        </section>
+
+        <!-- Section Navigation Pills -->
+        <section class="card mb-3" style="padding:0.85rem 1rem;">
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;" id="sa-section-tabs">
+                <button type="button" class="btn btn-primary btn-sm sa-tab" data-target="sec-hospitals">Hospitals &amp; Admins</button>
+                <button type="button" class="btn btn-secondary btn-sm sa-tab" data-target="sec-users">User &amp; Doctor Governance</button>
+                <button type="button" class="btn btn-secondary btn-sm sa-tab" data-target="sec-db">Database Explorer</button>
+                <button type="button" class="btn btn-secondary btn-sm sa-tab" data-target="sec-backups">Backup &amp; Restore</button>
+                <button type="button" class="btn btn-secondary btn-sm sa-tab" data-target="sec-audit">Audit Logs &amp; Config</button>
+                <button type="button" class="btn btn-secondary btn-sm sa-tab" data-target="sec-analytics">Department, OPD &amp; MATLAB</button>
+            </div>
+        </section>
+
+        <div id="sa-global-msg" class="mb-2"></div>
+
+        <!-- 1. Hospitals & Hospital Admins -->
+        <section id="sec-hospitals" class="sa-panel">
+            <div class="grid-2 mb-3">
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Register Hospital</h2>
+                        <span class="badge badge-teal">Super Admin Only</span>
+                    </div>
+                    <form id="sa-create-hospital-form">
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="hosp-name">Hospital Name</label>
+                                <input type="text" id="hosp-name" class="form-control" placeholder="e.g. Smart OPD North Wing" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="hosp-code">Hospital Code</label>
+                                <input type="text" id="hosp-code" class="form-control" placeholder="e.g. NORTH01" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="hosp-city">City / Campus</label>
+                                <input type="text" id="hosp-city" class="form-control" placeholder="e.g. Pune">
+                            </div>
+                            <div class="form-group">
+                                <label for="hosp-phone">Official Phone</label>
+                                <input type="text" id="hosp-phone" class="form-control" placeholder="+919876543210">
+                            </div>
+                            <div class="form-group">
+                                <label for="hosp-email">Official Email</label>
+                                <input type="email" id="hosp-email" class="form-control" placeholder="north@smartopd.org">
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-2">Create Hospital</button>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Create &amp; Authorize Hospital Admin</h2>
+                        <span class="badge badge-info">Strict ID Binding</span>
+                    </div>
+                    <form id="sa-create-admin-form">
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="adm-name">Admin Full Name</label>
+                                <input type="text" id="adm-name" class="form-control" placeholder="e.g. Anita Rao" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="adm-hospital">Assigned Hospital</label>
+                                <select id="adm-hospital" class="form-control" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="adm-email">Verified Email</label>
+                                <input type="email" id="adm-email" class="form-control" placeholder="anita.rao@hospital.org" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="adm-mobile">Verified Mobile</label>
+                                <input type="text" id="adm-mobile" class="form-control" placeholder="+919811122233" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="adm-uid">Custom Admin ID (optional)</label>
+                                <input type="text" id="adm-uid" class="form-control" placeholder="Auto e.g. HOSP-ADM-101">
+                            </div>
+                            <div class="form-group">
+                                <label for="adm-pass">Initial Strong Password (optional)</label>
+                                <input type="password" id="adm-pass" class="form-control" minlength="8" placeholder="8+ chars, A-Z, a-z, 0-9">
+                            </div>
+                        </div>
+                        <label style="display:flex;align-items:center;gap:0.5rem;margin-top:0.6rem;font-size:0.86rem;">
+                            <input type="checkbox" id="adm-activate" checked>
+                            <span>Authorize and activate Hospital Admin immediately</span>
+                        </label>
+                        <button type="submit" class="btn btn-primary mt-2">Authorize Hospital Admin</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Hospital Directory</h2>
+                    <span class="badge badge-info" id="sa-hosp-count">0 Hospitals</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Hospital ID</th>
+                                <th>Name</th>
+                                <th>Code</th>
+                                <th>City</th>
+                                <th>Admins</th>
+                                <th>Doctors</th>
+                                <th>Patients</th>
+                                <th>Status</th>
+                                <th>Created By</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sa-hospitals-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Users & Doctors Governance -->
+        <section id="sec-users" class="sa-panel" style="display:none;">
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Register Authorized Doctor (Unique DOC ID + Contact)</h2>
+                    <span class="badge badge-teal">Links Doctor &amp; Login</span>
+                </div>
+                <form id="sa-create-doctor-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="sdoc-name">Doctor Full Name</label>
+                            <input type="text" id="sdoc-name" class="form-control" placeholder="e.g. Dr. Kavita Kulkarni" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sdoc-hosp">Hospital</label>
+                            <select id="sdoc-hosp" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="sdoc-dept">Department</label>
+                            <select id="sdoc-dept" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="sdoc-email">Verified Email</label>
+                            <input type="email" id="sdoc-email" class="form-control" placeholder="kavita@smartopd.org" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sdoc-mobile">Verified Mobile</label>
+                            <input type="text" id="sdoc-mobile" class="form-control" placeholder="+919822334455" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="sdoc-pw">Initial Strong Password (optional)</label>
+                            <input type="password" id="sdoc-pw" class="form-control" minlength="8" placeholder="8+ chars, A-Z, a-z, 0-9">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary mt-2">Register Doctor &amp; Issue ID</button>
+                </form>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>All System Accounts (Admins, Doctors, Staff &amp; Patients)</h2>
+                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                        <select id="sa-user-role-filter" class="form-control" style="width:auto;">
+                            <option value="">All Roles</option>
+                            <option value="super_admin">Super Admin</option>
+                            <option value="admin">Hospital Admin</option>
+                            <option value="doctor">Doctor</option>
+                            <option value="receptionist">Receptionist</option>
+                            <option value="pharmacist">Pharmacist</option>
+                            <option value="lab_tech">Lab Tech</option>
+                            <option value="patient">Patient</option>
+                        </select>
+                        <select id="sa-user-status-filter" class="form-control" style="width:auto;">
+                            <option value="">All Statuses</option>
+                            <option value="active">Active</option>
+                            <option value="pending">Pending</option>
+                            <option value="deactivated">Deactivated</option>
+                            <option value="suspended">Suspended</option>
+                        </select>
+                        <input type="text" id="sa-user-search" class="form-control" style="width:200px;" placeholder="Search ID, name, email...">
+                        <button type="button" id="sa-user-filter-btn" class="btn btn-secondary btn-sm">Filter</button>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Unique ID</th>
+                                <th>Role</th>
+                                <th>Name</th>
+                                <th>Hospital</th>
+                                <th>Department</th>
+                                <th>Contact</th>
+                                <th>Status</th>
+                                <th>Created By</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sa-users-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. Controlled Database Explorer -->
+        <section id="sec-db" class="sa-panel" style="display:none;">
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Controlled Database Explorer (Whitelisted Tables)</h2>
+                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                        <select id="sa-db-table-select" class="form-control" style="width:auto;"></select>
+                        <button type="button" id="sa-db-export-btn" class="btn btn-secondary btn-sm">Export Table CSV</button>
+                    </div>
+                </div>
+                <div class="form-grid mb-2">
+                    <div class="form-group">
+                        <label for="sa-db-search">Search Records</label>
+                        <input type="text" id="sa-db-search" class="form-control" placeholder="Search ID, name, dept...">
+                    </div>
+                    <div class="form-group">
+                        <label for="sa-db-hosp">Hospital Filter</label>
+                        <input type="text" id="sa-db-hosp" class="form-control" placeholder="e.g. HOSP-001">
+                    </div>
+                    <div class="form-group">
+                        <label for="sa-db-dept">Department Filter</label>
+                        <input type="text" id="sa-db-dept" class="form-control" placeholder="e.g. Cardiology">
+                    </div>
+                    <div class="form-group">
+                        <label for="sa-db-doc">Doctor ID Filter</label>
+                        <input type="text" id="sa-db-doc" class="form-control" placeholder="e.g. DOC-108">
+                    </div>
+                    <div class="form-group">
+                        <label for="sa-db-pat">Patient ID Filter</label>
+                        <input type="text" id="sa-db-pat" class="form-control" placeholder="e.g. OPD-UID-4001">
+                    </div>
+                </div>
+                <div style="display:flex;gap:0.6rem;align-items:center;margin-bottom:0.85rem;flex-wrap:wrap;">
+                    <button type="button" id="sa-db-query-btn" class="btn btn-primary btn-sm">Load Records</button>
+                    <button type="button" id="sa-db-prev-btn" class="btn btn-secondary btn-sm">Prev</button>
+                    <span id="sa-db-page-info" style="font-size:0.86rem;color:var(--ink-600);">Page 1</span>
+                    <button type="button" id="sa-db-next-btn" class="btn btn-secondary btn-sm">Next</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead id="sa-db-thead"></thead>
+                        <tbody id="sa-db-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card mb-3" id="sa-db-detail-card" style="display:none;">
+                <div class="card-header">
+                    <h2 id="sa-db-detail-title">Record Inspector &amp; Relationships</h2>
+                    <span class="badge badge-info">Audited Access</span>
+                </div>
+                <pre id="sa-db-detail-json" style="background:rgba(15,41,66,0.06);padding:0.9rem;border-radius:10px;overflow:auto;max-height:280px;font-size:0.82rem;"></pre>
+                <form id="sa-db-update-form" class="mt-2" style="display:none;">
+                    <div class="form-grid" id="sa-db-edit-fields"></div>
+                    <label style="display:flex;align-items:center;gap:0.5rem;margin:0.6rem 0;font-size:0.86rem;">
+                        <input type="checkbox" id="sa-db-confirm-check" required>
+                        <span>I confirm updating this database record (logged in audit_logs).</span>
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-sm">Save Confirmed Update</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- 4. Database Backup & Verified Restore -->
+        <section id="sec-backups" class="sa-panel" style="display:none;">
+            <div class="grid-2 mb-3">
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Create Database Backup</h2>
+                        <span class="badge badge-teal">SHA-256 Verified</span>
+                    </div>
+                    <form id="sa-create-backup-form">
+                        <div class="form-group">
+                            <label for="bak-label">Backup Label</label>
+                            <input type="text" id="bak-label" class="form-control" value="super_admin_manual" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-2">Create Snapshot Backup Now</button>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Restore from Verified Backup</h2>
+                        <span class="badge badge-high">Confirmation Required</span>
+                    </div>
+                    <form id="sa-restore-backup-form">
+                        <div class="form-group mb-2">
+                            <label for="res-backup-select">Verified Backup Snapshot</label>
+                            <select id="res-backup-select" class="form-control" required></select>
+                        </div>
+                        <div class="form-group mb-2">
+                            <label for="res-confirm-phrase">Type <code>RESTORE</code> to confirm</label>
+                            <input type="text" id="res-confirm-phrase" class="form-control" placeholder="RESTORE" required>
+                        </div>
+                        <button type="submit" class="btn btn-secondary">Verify SHA-256 &amp; Restore</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Available Backup Snapshots</h2>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Backup Folder</th>
+                                <th>Created At</th>
+                                <th>Label</th>
+                                <th>Total Rows</th>
+                                <th>SHA-256</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sa-backups-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. Audit Logs & System Configuration -->
+        <section id="sec-audit" class="sa-panel" style="display:none;">
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Sanitized System &amp; Security Configuration</h2>
+                    <span class="badge badge-teal">Secrets Redacted</span>
+                </div>
+                <div class="grid-4" id="sa-config-grid"></div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Security &amp; Operations Audit Logs</h2>
+                    <div style="display:flex;gap:0.5rem;">
+                        <input type="text" id="sa-audit-search" class="form-control" placeholder="Search actor, action, entity...">
+                        <button type="button" id="sa-audit-btn" class="btn btn-secondary btn-sm">Search Logs</button>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Actor ID</th>
+                                <th>Role</th>
+                                <th>Action</th>
+                                <th>Entity</th>
+                                <th>Target ID</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sa-audit-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. Department Stats, OPD Activity & MATLAB Predictive Analytics -->
+        <section id="sec-analytics" class="sa-panel" style="display:none;">
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>MATLAB Predictive Analytics Status</h2>
+                    <div style="display:flex;gap:0.5rem;">
+                        <a href="/prediction.html" class="btn btn-secondary btn-sm">Open Predictor</a>
+                        <a href="/analytics.html" class="btn btn-primary btn-sm">Full MATLAB Charts</a>
+                    </div>
+                </div>
+                <div class="grid-4" id="sa-matlab-grid"></div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Department-Wise OPD Statistics</h2>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Department</th>
+                                <th>Code</th>
+                                <th>Hospital</th>
+                                <th>Doctors</th>
+                                <th>Total Visits</th>
+                                <th>Active Queue</th>
+                                <th>Avg Consult (min)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sa-dept-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h2>Recent OPD Activity</h2>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Patient ID</th>
+                                <th>Visit Date</th>
+                                <th>Department</th>
+                                <th>Doctor</th>
+                                <th>Registration</th>
+                                <th>Wait (min)</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sa-activity-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/super_admin.js"></script>
+</body>
+</html>

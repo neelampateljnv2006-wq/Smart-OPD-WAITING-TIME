@@ -166,7 +166,8 @@ def migrate_sqlite_to_target(
                     migrated_rows[tbl_name] = 0
                     continue
                 tbl = metadata.tables[tbl_name]
-                col_names = [c.name for c in tbl.columns]
+                src_cols = {r[1] for r in src_conn.execute(f"PRAGMA table_info([{tbl_name}])").fetchall()}
+                col_names = [c.name for c in tbl.columns if c.name in src_cols]
                 select_cols = ", ".join(f"[{c}]" for c in col_names)
                 cur = src_conn.execute(f"SELECT {select_cols} FROM [{tbl_name}]")
                 total_for_tbl = 0

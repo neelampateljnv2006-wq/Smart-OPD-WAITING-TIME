@@ -1,8 +1,22 @@
 -- Smart OPD SQLite Database Schema
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS hospitals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hospital_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    code TEXT NOT NULL UNIQUE,
+    city TEXT DEFAULT 'Main Campus',
+    phone TEXT,
+    email TEXT,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_by TEXT DEFAULT 'system',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS departments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hospital_id TEXT NOT NULL DEFAULT 'HOSP-001',
     name TEXT NOT NULL UNIQUE,
     code TEXT NOT NULL UNIQUE,
     floor TEXT NOT NULL DEFAULT 'Floor 1',
@@ -14,6 +28,7 @@ CREATE TABLE IF NOT EXISTS doctors (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     doctor_id TEXT NOT NULL UNIQUE,
     doctor_name TEXT NOT NULL UNIQUE,
+    hospital_id TEXT NOT NULL DEFAULT 'HOSP-001',
     department_id INTEGER NOT NULL,
     department_name TEXT NOT NULL,
     specialization TEXT NOT NULL DEFAULT 'Consultant',
@@ -22,6 +37,10 @@ CREATE TABLE IF NOT EXISTS doctors (
     max_daily_capacity INTEGER NOT NULL DEFAULT 30,
     avg_consult_mins REAL NOT NULL DEFAULT 16.0,
     estimated_available_time TEXT,
+    contact_phone TEXT DEFAULT '+91-20-4000-0100',
+    email TEXT,
+    account_status TEXT NOT NULL DEFAULT 'active',
+    created_by TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (department_id) REFERENCES departments(id)
@@ -31,6 +50,7 @@ CREATE TABLE IF NOT EXISTS patients (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     patient_id TEXT NOT NULL UNIQUE,
     patient_name TEXT NOT NULL DEFAULT 'Walk-in Patient',
+    hospital_id TEXT NOT NULL DEFAULT 'HOSP-001',
     department TEXT NOT NULL,
     doctor_id TEXT NOT NULL,
     doctor_name TEXT NOT NULL,
@@ -152,16 +172,30 @@ CREATE TABLE IF NOT EXISTS opd_treatments (
 CREATE TABLE IF NOT EXISTS user_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     unique_id TEXT NOT NULL UNIQUE,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'doctor', 'receptionist', 'pharmacist', 'lab_tech', 'patient')),
+    role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'doctor', 'receptionist', 'pharmacist', 'lab_tech', 'patient')),
     display_name TEXT NOT NULL,
+    hospital_id TEXT NOT NULL DEFAULT 'HOSP-001',
     department TEXT,
     doctor_id TEXT,
     issued_by_doctor_id TEXT,
+    email TEXT,
+    mobile TEXT,
     notes TEXT,
     password_hash TEXT,
     is_registered INTEGER NOT NULL DEFAULT 0 CHECK (is_registered IN (0, 1)),
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    account_status TEXT NOT NULL DEFAULT 'active' CHECK (account_status IN ('pending', 'active', 'deactivated', 'suspended')),
     consent_given INTEGER NOT NULL DEFAULT 0 CHECK (consent_given IN (0, 1)),
     consent_timestamp TEXT,
+    must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
+    failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT,
+    password_updated_at TEXT,
+    session_version INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    approved_by TEXT,
+    approved_at TEXT,
     issued_at TEXT NOT NULL DEFAULT (datetime('now')),
     registered_at TEXT,
     last_login_at TEXT

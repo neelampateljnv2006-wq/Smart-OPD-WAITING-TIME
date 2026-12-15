@@ -35,6 +35,8 @@ document.addEventListener("DOMContentLoaded", () => {
             const res = await apiSend("/api/auth/signup", "POST", {
                 unique_id: document.getElementById("su-uid").value.trim(),
                 patient_name: document.getElementById("su-name").value.trim(),
+                email: document.getElementById("su-email") ? document.getElementById("su-email").value.trim() : "",
+                mobile: document.getElementById("su-mobile") ? document.getElementById("su-mobile").value.trim() : "",
                 password: document.getElementById("su-pass").value,
                 confirm_password: document.getElementById("su-confirm").value,
                 consent_given: document.getElementById("su-consent") ? document.getElementById("su-consent").checked : true
@@ -95,6 +97,45 @@ document.addEventListener("DOMContentLoaded", () => {
                 msg.innerHTML = `<div class="alert alert-danger" style="margin-top:0;">${escapeHtml(err.message)}</div>`;
             }
         });
+
+        const otpSendBtn = document.getElementById("rs-otp-send-btn");
+        if (otpSendBtn) {
+            otpSendBtn.addEventListener("click", async () => {
+                const msg = document.getElementById("auth-feedback");
+                const uid = document.getElementById("rs-uid").value.trim();
+                const contact = document.getElementById("rs-contact").value.trim();
+                if (!uid || !contact) {
+                    msg.innerHTML = `<div class="alert alert-danger" style="margin-top:0;">Enter both your Unique ID and registered Email or Mobile.</div>`;
+                    return;
+                }
+                try {
+                    const res = await apiSend("/api/auth/forgot-password/request", "POST", { unique_id: uid, contact });
+                    msg.innerHTML = `<div class="alert alert-info" style="margin-top:0;">${escapeHtml(res.message)}</div>`;
+                } catch (err) {
+                    msg.innerHTML = `<div class="alert alert-danger" style="margin-top:0;">${escapeHtml(err.message)}</div>`;
+                }
+            });
+        }
+
+        const otpVerifyBtn = document.getElementById("rs-otp-verify-btn");
+        if (otpVerifyBtn) {
+            otpVerifyBtn.addEventListener("click", async () => {
+                const msg = document.getElementById("auth-feedback");
+                const uid = document.getElementById("rs-uid").value.trim();
+                const otp = document.getElementById("rs-otp-code").value.trim();
+                if (!uid || !otp) {
+                    msg.innerHTML = `<div class="alert alert-danger" style="margin-top:0;">Enter your Unique ID and 6-digit OTP.</div>`;
+                    return;
+                }
+                try {
+                    const res = await apiSend("/api/auth/forgot-password/verify-otp", "POST", { unique_id: uid, otp });
+                    document.getElementById("rs-token").value = res.reset_token || "";
+                    msg.innerHTML = `<div class="alert alert-success" style="margin-top:0;">${escapeHtml(res.message)}</div>`;
+                } catch (err) {
+                    msg.innerHTML = `<div class="alert alert-danger" style="margin-top:0;">${escapeHtml(err.message)}</div>`;
+                }
+            });
+        }
 
         document.getElementById("rs-request-btn").addEventListener("click", async () => {
             const msg = document.getElementById("auth-feedback");

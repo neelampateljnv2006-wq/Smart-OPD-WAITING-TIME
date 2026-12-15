@@ -28,7 +28,13 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
                 <span>Home</span>
             </a>
-            {% if session.get('role') in ('doctor', 'admin') %}
+            {% if session.get('role') == 'super_admin' %}
+                <a href="/super-admin.html">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/></svg>
+                    <span>Super Admin Console</span>
+                </a>
+            {% endif %}
+            {% if session.get('role') in ('doctor', 'admin', 'super_admin') %}
                 <a href="/dashboard.html">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
                     <span>Dashboard</span>
@@ -160,7 +166,7 @@
         </nav>
 
         <div class="sidebar-bottom">
-            {% if session.get('role') in ('doctor', 'admin', 'receptionist', 'pharmacist', 'lab_tech') %}
+            {% if session.get('role') in ('doctor', 'admin', 'super_admin', 'receptionist', 'pharmacist', 'lab_tech') %}
                 <div id="matlab-status-pill" class="status-pill" title="Predictive Model Status">
                     <span class="status-dot"></span>
                     <span class="status-text">Checking Model...</span>

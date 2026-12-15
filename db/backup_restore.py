@@ -116,6 +116,7 @@ def restore_database_backup(
     backup_dir_or_manifest: str,
     target_url: str,
     overwrite_authorized: bool = False,
+    replace_existing: bool = False,
 ) -> dict:
     """Verify backup SHA-256 integrity and restore all tables safely into target SQLite or PostgreSQL DB."""
     manifest_path = (
@@ -139,7 +140,22 @@ def restore_database_backup(
     with gzip.open(gz_path, "rt", encoding="utf-8") as gz:
         snapshot = json.load(gz)
 
-    run_alembic_upgrade(target_url)
+    run_alembic = True
+    if target_url.startswith("sqlite:///"):
+        tgt_file = target_url.replace("sqlite:///", "", 1)
+        if os.path.isfile(tgt_file):
+            chk = sqlite3.connect(tgt_file)
+            try:
+                tbls = {r[0] for r in chk.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                if "user_accounts" in tbls and "alembic_version" not in tbls:
+                    run_alembic = False
+                    chk.row_factory = sqlite3.Row
+                    from services.queue_service import ensure_schema_upgrades
+                    ensure_schema_upgrades(chk)
+            finally:
+                chk.close()
+    if run_alembic:
+        run_alembic_upgrade(target_url)
     engine = create_smart_engine(target_url)
     try:
         is_pg = engine.dialect.name == "postgresql"
@@ -152,13 +168,19 @@ def restore_database_backup(
                             f"Restore target table '{t}' already contains {cnt} rows. Pass --overwrite-authorized to permit restore."
                         )
 
+            if replace_existing and overwrite_authorized:
+                for t in reversed(MIGRATION_TABLE_ORDER):
+                    conn.execute(metadata.tables[t].delete())
+
             for tbl_name in MIGRATION_TABLE_ORDER:
                 rows = snapshot.get(tbl_name) or []
                 if not rows:
                     continue
                 tbl = metadata.tables[tbl_name]
-                for i in range(0, len(rows), 500):
-                    chunk = rows[i : i + 500]
+                valid_cols = {c.name for c in tbl.columns}
+                filtered_rows = [{k: v for k, v in r.items() if k in valid_cols} for r in rows]
+                for i in range(0, len(filtered_rows), 500):
+                    chunk = filtered_rows[i : i + 500]
                     if is_pg:
                         conn.execute(pg_insert(tbl).values(chunk).on_conflict_do_nothing())
                     else:

@@ -10,11 +10,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     const addSel = document.getElementById("doc-dept");
     departmentOptions.forEach((name) => {
         filterSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`);
-        addSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`);
+        if (addSel) addSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`);
     });
 
     filterSel.addEventListener("change", loadDoctors);
-    document.getElementById("add-doctor-form").addEventListener("submit", handleAddDoctor);
+    const addForm = document.getElementById("add-doctor-form");
+    if (addForm) addForm.addEventListener("submit", handleAddDoctor);
     await loadDoctors();
 });
 
@@ -61,9 +62,11 @@ async function handleAddDoctor(e) {
     const msg = document.getElementById("doc-form-msg");
     msg.textContent = "Adding doctor...";
     try {
-        const res = await apiSend("/api/doctors", "POST", {
+        const res = await apiSend("/api/hospital-admin/doctors", "POST", {
             doctor_name: document.getElementById("doc-name").value.trim(),
             department_name: document.getElementById("doc-dept").value,
+            email: document.getElementById("doc-email") ? document.getElementById("doc-email").value.trim() : "",
+            mobile: document.getElementById("doc-mobile") ? document.getElementById("doc-mobile").value.trim() : "",
             specialization: document.getElementById("doc-spec").value.trim(),
             status: document.getElementById("doc-status").value,
             max_daily_capacity: Number(document.getElementById("doc-cap").value || 30)

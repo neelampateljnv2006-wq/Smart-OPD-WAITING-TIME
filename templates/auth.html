@@ -43,12 +43,22 @@
                     </div>
                     <div class="grid-2 mb-2">
                         <div class="form-group">
-                            <label for="su-pass">Create Password (min 6 chars)</label>
-                            <input type="password" id="su-pass" class="form-control" minlength="6" required>
+                            <label for="su-email">Verified Email (for OTP Reset)</label>
+                            <input type="email" id="su-email" class="form-control" placeholder="patient@example.com">
+                        </div>
+                        <div class="form-group">
+                            <label for="su-mobile">Verified Mobile (for OTP Reset)</label>
+                            <input type="text" id="su-mobile" class="form-control" placeholder="+919876543210">
+                        </div>
+                    </div>
+                    <div class="grid-2 mb-2">
+                        <div class="form-group">
+                            <label for="su-pass">Create Password (min 8 chars, A-Z, a-z, 0-9)</label>
+                            <input type="password" id="su-pass" class="form-control" minlength="8" required>
                         </div>
                         <div class="form-group">
                             <label for="su-confirm">Confirm Password</label>
-                            <input type="password" id="su-confirm" class="form-control" minlength="6" required>
+                            <input type="password" id="su-confirm" class="form-control" minlength="8" required>
                         </div>
                     </div>
                     <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.82rem;color:var(--ink-700);margin-bottom:0.85rem;cursor:pointer;">
@@ -116,18 +126,29 @@
                     <button type="submit" class="btn btn-primary" style="width:100%;">Update Password &amp; Continue</button>
                 </form>
 
-                <!-- Secure Password Reset Form -->
+                <!-- Self-Service Forgot Password (OTP + Verified Contact) & Token Reset -->
                 <form id="form-reset" style="display:none;">
                     <div class="alert alert-info mb-2" style="margin-top:0;">
-                        Enter your User / Unique ID and the single-use reset token issued by your Hospital Admin or Clinical Reception Desk.
+                        Verify your <strong>Unique ID</strong> and registered <strong>Email or Mobile</strong> to receive a 10-minute OTP (or enter a single-use reset token).
+                    </div>
+                    <div class="grid-2 mb-2">
+                        <div class="form-group">
+                            <label for="rs-uid">User / Unique ID</label>
+                            <input type="text" id="rs-uid" class="form-control" placeholder="e.g. OPD-UID-4001 or DOC-108" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="rs-contact">Registered Email or Mobile</label>
+                            <input type="text" id="rs-contact" class="form-control" placeholder="email@example.com or +91...">
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.85rem;">
+                        <button type="button" id="rs-otp-send-btn" class="btn btn-secondary btn-sm">Send Self-Service OTP</button>
+                        <input type="text" id="rs-otp-code" class="form-control" style="max-width:150px;" placeholder="6-digit OTP">
+                        <button type="button" id="rs-otp-verify-btn" class="btn btn-secondary btn-sm">Verify OTP</button>
                     </div>
                     <div class="form-group mb-2">
-                        <label for="rs-uid">User / Unique ID</label>
-                        <input type="text" id="rs-uid" class="form-control" placeholder="e.g. OPD-UID-4001 or Staff ID" required>
-                    </div>
-                    <div class="form-group mb-2">
-                        <label for="rs-token">Single-Use Reset Token</label>
-                        <input type="text" id="rs-token" class="form-control" placeholder="Paste single-use token from Hospital Desk" required>
+                        <label for="rs-token">Verified Single-Use Reset Token</label>
+                        <input type="text" id="rs-token" class="form-control" placeholder="Auto-filled after OTP verification or paste token" required>
                     </div>
                     <div class="grid-2 mb-2">
                         <div class="form-group">
@@ -140,7 +161,7 @@
                         </div>
                     </div>
                     <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
-                        <button type="button" id="rs-request-btn" class="btn btn-secondary">Request Reset Queue</button>
+                        <button type="button" id="rs-request-btn" class="btn btn-secondary">Log Desk Request</button>
                         <button type="submit" class="btn btn-primary" style="flex:1;">Confirm Password Reset</button>
                     </div>
                 </form>
