@@ -182,8 +182,12 @@ async function loadIssuedIds() {
                 <td><strong>${escapeHtml(r.patient_name)}</strong></td>
                 <td>${escapeHtml(r.department || "—")}</td>
                 <td>${escapeHtml(r.doctor_name || r.doctor_id || "—")}</td>
+<<<<<<< HEAD
                 <td><span class="badge ${r.last_login_at ? "badge-low" : "badge-moderate"}">${r.last_login_at ? "Account Active" : "Awaiting First Sign-In"}</span>
                     ${r.last_login_at ? "" : `<button type="button" class="btn btn-secondary btn-sm" data-newpw="${escapeHtml(r.unique_id)}" style="margin-left:0.4rem;">New password</button>`}</td>
+=======
+                <td><span class="badge ${r.is_registered ? "badge-low" : "badge-moderate"}">${r.is_registered ? "Account Activated" : "Awaiting Patient Sign Up"}</span></td>
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
                 <td>${escapeHtml(r.latest_token || "—")} ${r.latest_queue_status ? `(${escapeHtml(r.latest_queue_status)})` : ""}</td>
             </tr>
         `).join("");
@@ -212,6 +216,7 @@ async function handleIssueUniqueId(e) {
         msg.innerHTML = `<div class="alert alert-success" style="margin-top:0;">
             <strong>Issued Unique ID:</strong> <code>${escapeHtml(res.unique_id)}</code> for <strong>${escapeHtml(res.patient_name)}</strong>
             ${res.token_number ? ` &middot; Queue Token: <strong>${escapeHtml(res.token_number)}</strong>` : ""}
+<<<<<<< HEAD
             <div style="font-size:0.82rem;margin-top:0.2rem;">Give the patient <strong>User ID ${escapeHtml(res.unique_id)}</strong> and <strong>Temporary password <code>${escapeHtml(res.temporary_password)}</code></strong> (shown only once, valid ${escapeHtml(res.temp_password_valid_days)} days). They sign in, choose their own password and see only their own visit status.</div>
             <button type="button" class="btn btn-secondary btn-sm" id="iu-print-slip" style="margin-top:0.5rem;">Print login slip</button>
         </div>`;
@@ -219,6 +224,10 @@ async function handleIssueUniqueId(e) {
             name: res.patient_name, unique_id: res.unique_id,
             temporary_password: res.temporary_password, valid_days: res.temp_password_valid_days
         }));
+=======
+            <div style="font-size:0.82rem;margin-top:0.2rem;">Share <strong>${escapeHtml(res.unique_id)}</strong> with the patient so they can sign up and view only their own visit status.</div>
+        </div>`;
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
         document.getElementById("iu-name").value = "";
         document.getElementById("iu-custom-uid").value = "";
         document.getElementById("iu-notes").value = "";
@@ -541,6 +550,7 @@ async function setDoctorAvailability(doctorId, status, isAvailable) {
         await window.SmartOpdLive.notifyLiveUpdate("doctor_availability_changed");
     }
 }
+<<<<<<< HEAD
 
 // "New password" for a patient who has not signed in yet (lost slip, or account created elsewhere).
 document.addEventListener("click", async (e) => {
@@ -562,3 +572,5 @@ document.addEventListener("click", async (e) => {
         msg.innerHTML = `<div class="alert alert-danger" style="margin-top:0;">${escapeHtml(err.message)}</div>`;
     }
 });
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb

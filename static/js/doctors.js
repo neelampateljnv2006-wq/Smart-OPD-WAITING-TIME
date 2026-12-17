@@ -10,12 +10,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     const addSel = document.getElementById("doc-dept");
     departmentOptions.forEach((name) => {
         filterSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`);
+<<<<<<< HEAD
         if (addSel) addSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`);
     });
 
     filterSel.addEventListener("change", loadDoctors);
     const addForm = document.getElementById("add-doctor-form"); // only rendered for the Head of Hospital
     if (addForm) addForm.addEventListener("submit", handleAddDoctor);
+=======
+        addSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`);
+    });
+
+    filterSel.addEventListener("change", loadDoctors);
+    document.getElementById("add-doctor-form").addEventListener("submit", handleAddDoctor);
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     await loadDoctors();
 });
 
@@ -61,12 +69,16 @@ async function handleAddDoctor(e) {
     e.preventDefault();
     const msg = document.getElementById("doc-form-msg");
     msg.textContent = "Adding doctor...";
+<<<<<<< HEAD
     const docName = document.getElementById("doc-name").value.trim();
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     try {
         const res = await apiSend("/api/doctors", "POST", {
             doctor_name: document.getElementById("doc-name").value.trim(),
             department_name: document.getElementById("doc-dept").value,
             specialization: document.getElementById("doc-spec").value.trim(),
+<<<<<<< HEAD
             email: document.getElementById("doc-email").value.trim(),
             status: document.getElementById("doc-status").value,
             max_daily_capacity: Number(document.getElementById("doc-cap").value || 30)
@@ -82,6 +94,13 @@ async function handleAddDoctor(e) {
             unique_id: res.doctor_id, temporary_password: res.temporary_password
         }));
         msg.appendChild(printBtn);
+=======
+            status: document.getElementById("doc-status").value,
+            max_daily_capacity: Number(document.getElementById("doc-cap").value || 30)
+        });
+        msg.textContent = res.message;
+        msg.style.color = "var(--green-700)";
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
         document.getElementById("add-doctor-form").reset();
         await loadDoctors();
     } catch (err) {

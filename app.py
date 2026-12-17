@@ -17,6 +17,7 @@ from db.database import DB_INTEGRITY_ERRORS
 from db.init_db import build_database, mins_to_hhmm, parse_time_to_mins
 from services.auth_service import (
     STAFF_ROLES,
+<<<<<<< HEAD
     TEMP_PASSWORD_DAYS,
     admin_reset_password,
     admin_unlock_account,
@@ -24,6 +25,8 @@ from services.auth_service import (
     ensure_head_account,
     generate_temp_password,
     issue_patient_login,
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     VALID_ROLES,
     authenticate_account,
     change_account_password,
@@ -32,6 +35,7 @@ from services.auth_service import (
     issue_password_reset_token,
     normalize_unique_id,
     record_audit_log,
+<<<<<<< HEAD
     request_password_reset_otp,
     admin_set_email,
     validate_email,
@@ -40,6 +44,12 @@ from services.auth_service import (
 from services import admin_service, matlab_live
 from services.mail_service import send_email
 from services.captcha_service import captcha_enabled, new_captcha, verify_captcha
+=======
+    request_self_password_reset,
+    signup_patient_with_issued_id,
+    sync_single_doctor_account,
+)
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 from services.catalog_service import DEPARTMENT_CHECKUPS_CATALOG
 from services.treatments_service import (
     get_treatments_payload,
@@ -153,11 +163,16 @@ def _get_or_create_csrf_token() -> str:
 
 
 def _client_ip() -> str:
+<<<<<<< HEAD
     if os.environ.get("SMART_OPD_TRUST_PROXY", "0").strip().lower() in ("1", "true", "yes"):
         fwd = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
         if fwd:
             return fwd
     return request.remote_addr or "unknown"
+=======
+    fwd = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return fwd or request.remote_addr or "unknown"
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
 
 @app.context_processor
@@ -167,8 +182,13 @@ def inject_security_context():
 
 @app.before_request
 def enforce_session_timeout_csrf_and_password_policy():
+<<<<<<< HEAD
     if request.path.startswith("/static/") or request.path.startswith("/api/live-matlab/"):
         return None  # static files, and the MATLAB worker (authenticated by its secret key instead)
+=======
+    if request.path.startswith("/static/"):
+        return None
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
     # 1. Idle session expiration check
     now_ts = int(time.time())
@@ -353,6 +373,7 @@ def get_db():
             from db.database import open_adapted_connection
             g.db = open_adapted_connection()
         else:
+<<<<<<< HEAD
             conn = sqlite3.connect(config.DB_PATH, timeout=30)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
@@ -361,6 +382,11 @@ def get_db():
                 conn.execute("PRAGMA journal_mode = WAL")
             except sqlite3.DatabaseError:
                 pass
+=======
+            conn = sqlite3.connect(config.DB_PATH)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON")
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
             g.db = conn
     return g.db
 
@@ -388,6 +414,7 @@ if not config.USE_SQLALCHEMY_DAL:
         _init_conn.close()
 
 
+<<<<<<< HEAD
 if not config.USE_SQLALCHEMY_DAL:
     _live_conn = sqlite3.connect(config.DB_PATH)
     matlab_live.ensure_live_tables(_live_conn)
@@ -395,6 +422,8 @@ if not config.USE_SQLALCHEMY_DAL:
     matlab_live.get_worker_key()  # creates instance/matlab_worker_key.txt on first run so MATLAB can read it
 
 
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 # ---------------------------------------------------------------------------
 # Multipage HTML Routes (Public Landing, Auth, Patient Portal, Doctor Suite)
 # ---------------------------------------------------------------------------
@@ -464,7 +493,10 @@ def api_health():
         "visits_count": visits_count,
         "auth": u,
         "matlab": get_sanitized_matlab_status(include_staff_details=(u["role"] == "doctor")),
+<<<<<<< HEAD
         "matlab_live": matlab_live.worker_online(),
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     })
 
 
@@ -543,6 +575,7 @@ def api_auth_me():
     return jsonify(_current_session_user())
 
 
+<<<<<<< HEAD
 @app.route("/api/auth/captcha", methods=["GET"])
 def api_auth_captcha():
     svg = new_captcha(session)
@@ -556,6 +589,40 @@ def _captcha_failure(data):
     if captcha_enabled() and not verify_captcha(session, data.get("captcha") or ""):
         return jsonify({"error": "Captcha did not match. Please try the new image.", "captcha_failed": True}), 400
     return None
+=======
+@app.route("/api/auth/signup", methods=["POST"])
+def api_auth_signup():
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    acct, err = signup_patient_with_issued_id(
+        db,
+        raw_unique_id=data.get("unique_id") or data.get("patient_id") or "",
+        password=data.get("password") or "",
+        confirm_password=data.get("confirm_password"),
+        patient_name=data.get("patient_name"),
+        consent_given=data.get("consent_given", True),
+    )
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+
+    session.clear()
+    session.permanent = True
+    session["role"] = "patient"
+    session["unique_id"] = acct["unique_id"]
+    session["doctor_id"] = None
+    session["display_name"] = acct["display_name"]
+    session["department"] = acct["department"]
+    session["must_change_password"] = False
+    session["last_activity_ts"] = int(time.time())
+    csrf_tok = _get_or_create_csrf_token()
+
+    return jsonify({
+        "message": f"Account activated for Unique ID {acct['unique_id']}. Welcome, {acct['display_name']}.",
+        "user": _current_session_user(),
+        "csrf_token": csrf_tok,
+        "redirect": "/patient-portal.html",
+    }), 201
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
 
 @app.route("/api/auth/login", methods=["POST"])
@@ -567,9 +634,12 @@ def api_auth_login():
     expected_role = (data.get("role") or "").strip().lower() or None
     if expected_role not in (None, "patient", "doctor", "staff", "admin", "receptionist", "pharmacist", "lab_tech"):
         expected_role = None
+<<<<<<< HEAD
     bad_captcha = _captcha_failure(data)
     if bad_captcha:
         return bad_captcha
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
     acct, err = authenticate_account(db, login_id, password, expected_role=expected_role, client_ip=_client_ip())
     if err:
@@ -591,7 +661,10 @@ def api_auth_login():
         return jsonify({
             "message": "Security policy requires updating your temporary or default password before proceeding.",
             "must_change_password": True,
+<<<<<<< HEAD
             "needs_consent": acct["role"] == "patient" and not int(acct.get("consent_given") or 0),
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
             "user": _current_session_user(),
             "csrf_token": csrf_tok,
             "redirect": "/auth.html?mode=change-password",
@@ -619,7 +692,10 @@ def api_auth_change_password():
         current_password=data.get("current_password") or "",
         new_password=data.get("new_password") or "",
         confirm_password=data.get("confirm_password"),
+<<<<<<< HEAD
         consent_given=data.get("consent_given") is True,
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     )
     if err:
         return jsonify({"error": err[0]}), err[1]
@@ -636,6 +712,7 @@ def api_auth_change_password():
 
 @app.route("/api/auth/password-reset/request", methods=["POST"])
 def api_password_reset_request():
+<<<<<<< HEAD
     """E-mail a 6-digit one-time code. The reply is identical whether or not the account exists."""
     db = get_db()
     data = request.get_json(silent=True) or {}
@@ -654,6 +731,13 @@ def api_password_reset_request():
     return jsonify({
         "message": "If this User ID has an e-mail address on file, a 6-digit code has been sent to it (valid for 10 minutes). "
                    "No e-mail on file? Ask the Head of Hospital (staff) or the OPD desk (patients) to reset your password.",
+=======
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    request_self_password_reset(db, data.get("unique_id") or "", client_ip=_client_ip())
+    return jsonify({
+        "message": "If the User ID is registered, a password reset request has been logged for verification at the Hospital Admin or Reception Desk.",
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     })
 
 
@@ -1444,7 +1528,11 @@ def api_get_doctors():
 
 
 @app.route("/api/doctors", methods=["POST"])
+<<<<<<< HEAD
 @require_roles_api("admin")
+=======
+@require_doctor_api
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 def api_add_doctor():
     db = get_db()
     data = request.get_json(silent=True) or {}
@@ -1454,9 +1542,12 @@ def api_add_doctor():
     status = (data.get("status") or "Available").strip()
     is_available = int(data.get("is_available", 1))
     capacity = int(data.get("max_daily_capacity") or 30)
+<<<<<<< HEAD
     doctor_email, email_err = validate_email(data.get("email"))
     if email_err:
         return jsonify({"error": email_err}), 400
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
     if not doctor_name or not dept_name:
         return jsonify({"error": "Doctor name and department are required."}), 400
@@ -1480,6 +1571,7 @@ def api_add_doctor():
             """,
             (doctor_id, doctor_name, dept["id"], dept_name, specialization, status, is_available, capacity),
         )
+<<<<<<< HEAD
         temp_pw = generate_temp_password()
         sync_single_doctor_account(db, doctor_id, doctor_name, dept_name, passcode=temp_pw)
         if doctor_email:
@@ -1495,6 +1587,14 @@ def api_add_doctor():
         "doctor_id": doctor_id,
         "temporary_password": temp_pw,
     }), 201
+=======
+        sync_single_doctor_account(db, doctor_id, doctor_name, dept_name)
+        db.commit()
+    except DB_INTEGRITY_ERRORS as exc:
+        return jsonify({"error": f"Doctor already exists or duplicate ID: {exc}"}), 409
+
+    return jsonify({"message": f"Doctor {doctor_name} ({doctor_id}) added.", "doctor_id": doctor_id}), 201
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
 
 @app.route("/api/doctors/<doctor_id>", methods=["PATCH"])
@@ -1576,10 +1676,14 @@ def api_predict():
     }
 
     try:
+<<<<<<< HEAD
         # 1) the MATLAB desktop worker, if it is running; 2) otherwise the saved model / local MATLAB
         result = matlab_live.predict_via_worker(payload, requested_by=u["unique_id"])
         if result is None:
             result = predict_waiting_time_matlab(payload)
+=======
+        result = predict_waiting_time_matlab(payload)
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
         db.execute(
             """
             INSERT INTO prediction_logs (
@@ -1731,7 +1835,11 @@ def api_list_issued_ids():
         """
         SELECT ua.id, ua.unique_id, ua.display_name AS patient_name, ua.department,
                ua.doctor_id, doc.doctor_name, ua.issued_by_doctor_id, ua.notes,
+<<<<<<< HEAD
                ua.is_registered, ua.must_change_password, ua.consent_given, ua.issued_at, ua.registered_at, ua.last_login_at,
+=======
+               ua.is_registered, ua.issued_at, ua.registered_at, ua.last_login_at,
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
                (SELECT q.token_number FROM opd_queue q WHERE q.patient_id = ua.unique_id ORDER BY q.id DESC LIMIT 1) AS latest_token,
                (SELECT q.status FROM opd_queue q WHERE q.patient_id = ua.unique_id ORDER BY q.id DESC LIMIT 1) AS latest_queue_status
         FROM user_accounts ua
@@ -1744,6 +1852,7 @@ def api_list_issued_ids():
     return jsonify({"issued_ids": [dict(r) for r in rows]})
 
 
+<<<<<<< HEAD
 @app.route("/api/doctor/issued-ids/<unique_id>/temporary-password", methods=["POST"])
 @require_roles_api("doctor", "admin", "receptionist")
 def api_issue_temporary_password(unique_id):
@@ -1770,6 +1879,8 @@ def api_issue_temporary_password(unique_id):
     })
 
 
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 @app.route("/api/doctor/issue-id", methods=["POST"])
 @require_roles_api("doctor", "admin", "receptionist")
 def api_doctor_issue_id():
@@ -1822,6 +1933,7 @@ def api_doctor_issue_id():
         """,
         (unique_id, patient_name, dept, doc["doctor_id"], doc["doctor_name"], reg_type, pay_type, t_id, t_name),
     )
+<<<<<<< HEAD
     temp_password, login_err = issue_patient_login(
         db, unique_id, patient_name, dept, doc["doctor_id"], u.get("doctor_id") or doc["doctor_id"],
         notes=notes, email=data.get("email"),
@@ -1829,6 +1941,16 @@ def api_doctor_issue_id():
     if login_err:
         db.rollback()
         return jsonify({"error": login_err[0]}), login_err[1]
+=======
+    db.execute(
+        """
+        INSERT INTO user_accounts (
+            unique_id, role, display_name, department, doctor_id, issued_by_doctor_id, notes, is_registered
+        ) VALUES (?, 'patient', ?, ?, ?, ?, ?, 0)
+        """,
+        (unique_id, patient_name, dept, doc["doctor_id"], u.get("doctor_id") or doc["doctor_id"], notes),
+    )
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
     token_number = None
     est_wait = None
@@ -1880,12 +2002,18 @@ def api_doctor_issue_id():
         q_row = db.execute("SELECT estimated_wait_mins FROM opd_queue WHERE token_number = ? AND visit_date = ?", (token_number, visit_date)).fetchone()
         est_wait = q_row["estimated_wait_mins"] if q_row else None
 
+<<<<<<< HEAD
     record_audit_log(db, u["unique_id"], u["role"], "PATIENT_LOGIN_ISSUED", "user_accounts", unique_id, "Temporary password issued")
     db.commit()
     return jsonify({
         "message": f"Issued Unique ID {unique_id} for {patient_name}" + (f" (Token {token_number})" if token_number else "") + ".",
         "temporary_password": temp_password,
         "temp_password_valid_days": TEMP_PASSWORD_DAYS,
+=======
+    db.commit()
+    return jsonify({
+        "message": f"Issued Unique ID {unique_id} for {patient_name}" + (f" (Token {token_number})" if token_number else "") + ".",
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
         "unique_id": unique_id,
         "patient_name": patient_name,
         "department": dept,
@@ -2727,6 +2855,7 @@ def api_download_lab_report(req_id):
     return _safe_send_upload(req_row["report_stored_filename"], req_row["report_original_filename"])
 
 
+<<<<<<< HEAD
 # ---------------------------------------------------------------------------
 # Head of Hospital console (admin only)
 # ---------------------------------------------------------------------------
@@ -2918,11 +3047,14 @@ def handle_not_found(err):
     return err
 
 
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 @app.errorhandler(500)
 def handle_internal_error(_err):
     return jsonify({"error": "An unexpected internal server error occurred."}), 500
 
 
+<<<<<<< HEAD
 def bootstrap_head_login() -> None:
     """First run: make sure the Head can sign in and tell them how. Never prints on later runs."""
     if config.USE_SQLALCHEMY_DAL:
@@ -2973,3 +3105,9 @@ def run_server() -> None:
 
 if __name__ == "__main__":
     run_server()
+=======
+if __name__ == "__main__":
+    host = os.environ.get("SMART_OPD_HOST", "127.0.0.1")
+    port = int(os.environ.get("SMART_OPD_PORT", "5000"))
+    app.run(host=host, port=port, debug=config.FLASK_DEBUG, use_reloader=config.FLASK_DEBUG)
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb

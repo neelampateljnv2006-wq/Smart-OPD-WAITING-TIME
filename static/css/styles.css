@@ -1692,6 +1692,7 @@ tr.row-delay:hover {
         padding: 1rem 1rem 2rem;
     }
 }
+<<<<<<< HEAD
 
 
 /* Printable credential slip: hidden on screen, the only thing printed */
@@ -1701,3 +1702,5 @@ tr.row-delay:hover {
     body.printing-slip #credential-slip { display: block; padding: 24px; font-family: Arial, sans-serif; color: #000; }
     body.printing-slip #credential-slip code { font-size: 1.2em; }
 }
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb

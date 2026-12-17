@@ -45,6 +45,7 @@ const DEPT_COLORS = {
     "Pediatrics": "#4f46e5"
 };
 
+<<<<<<< HEAD
 async function parseApiResponse(res) {
     let data = null;
     try {
@@ -86,6 +87,34 @@ async function apiSend(url, method, body) {
         throw new Error("Cannot reach the Smart OPD server. Check that it is running.");
     }
     return parseApiResponse(res);
+=======
+async function apiGet(url) {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (!res.ok) {
+        const err = new Error(data.error || `Request failed (${res.status})`);
+        err.status = res.status;
+        err.payload = data;
+        throw err;
+    }
+    return data;
+}
+
+async function apiSend(url, method, body) {
+    const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        const err = new Error(data.error || `Request failed (${res.status})`);
+        err.status = res.status;
+        err.payload = data;
+        throw err;
+    }
+    return data;
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 }
 
 function escapeHtml(value) {
@@ -131,10 +160,14 @@ async function updateNavMatlabStatus() {
         const m = data.matlab || {};
         const dot = pill.querySelector(".status-dot");
         const label = pill.querySelector(".status-text");
+<<<<<<< HEAD
         if (data.matlab_live) {
             dot.classList.add("online");
             label.textContent = "MATLAB Live";
         } else if (m.matlab_installed && m.model_trained) {
+=======
+        if (m.matlab_installed && m.model_trained) {
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
             dot.classList.add("online");
             label.textContent = "MATLAB Ready";
         } else if (m.model_loaded) {
@@ -197,6 +230,7 @@ document.addEventListener("DOMContentLoaded", () => {
     window.setInterval(updateTopbarClock, 30000);
     updateNavMatlabStatus();
 });
+<<<<<<< HEAD
 
 
 /* Printable login slip for a newly issued account (the temporary password is never stored in the browser). */
@@ -220,3 +254,5 @@ function printCredentialSlip(info) {
     window.addEventListener("afterprint", () => document.body.classList.remove("printing-slip"), { once: true });
     window.print();
 }
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb

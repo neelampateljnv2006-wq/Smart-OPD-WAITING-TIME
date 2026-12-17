@@ -24,7 +24,10 @@ backups/
 .idea/
 .DS_Store
 Thumbs.db
+<<<<<<< HEAD
 
 # Local runtime files
 instance/
 .venv/
+=======
+>>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
