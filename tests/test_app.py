@@ -3,10 +3,7 @@
 import datetime as dt
 import os
 import shutil
-<<<<<<< HEAD
 import sqlite3
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 import sys
 import tempfile
 import unittest
@@ -15,17 +12,11 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-<<<<<<< HEAD
 os.environ["SMART_OPD_CAPTCHA"] = "0"  # captcha has its own dedicated test
 from flask.testing import FlaskClient  # noqa: E402
 import config  # noqa: E402
 from db.init_db import build_database  # noqa: E402
 from werkzeug.security import generate_password_hash  # noqa: E402
-=======
-from flask.testing import FlaskClient  # noqa: E402
-import config  # noqa: E402
-from db.init_db import build_database  # noqa: E402
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 import app as smart_opd_app  # noqa: E402
 
 
@@ -94,7 +85,6 @@ class SmartOpdTestCase(unittest.TestCase):
                 os.environ[k] = v
         shutil.rmtree(cls.tmp_dir, ignore_errors=True)
 
-<<<<<<< HEAD
     def _activate(self, client, uid, password, email=None):
         """Complete a patient's first sign-in: temporary password -> own password + consent."""
         temp = "Temp#Pass2026"
@@ -115,8 +105,6 @@ class SmartOpdTestCase(unittest.TestCase):
         return client.post("/api/auth/change-password", json={
             "current_password": temp, "new_password": password, "confirm_password": password, "consent_given": True})
 
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     def _login_doctor(self, client=None, doctor_id="DOC-101"):
         c = client or self.client
         resp = c.post("/api/auth/login", json={
@@ -218,7 +206,6 @@ class SmartOpdTestCase(unittest.TestCase):
         uid_b = issue_b.get_json()["unique_id"]
         self.assertNotEqual(uid_a, uid_b)
 
-<<<<<<< HEAD
         # (c) An ID nobody issued cannot sign in, and public self sign-up no longer exists
         pat_client = smart_opd_app.app.test_client()
         bad = pat_client.post("/api/auth/login", json={"login_id": "OPD-UID-9999", "password": "MyPassword1"})
@@ -228,24 +215,6 @@ class SmartOpdTestCase(unittest.TestCase):
         # Patient Alpha completes first sign-in with the doctor-issued temporary password
         good_su = self._activate(pat_client, uid_a, "AlphaPass!1")
         self.assertEqual(good_su.status_code, 200)
-=======
-        # (c) Patient Sign Up rejects unissued Unique ID
-        pat_client = smart_opd_app.app.test_client()
-        bad_su = pat_client.post("/api/auth/signup", json={
-            "unique_id": "OPD-UID-9999",
-            "password": "MyPassword1",
-            "confirm_password": "MyPassword1",
-        })
-        self.assertEqual(bad_su.status_code, 404)
-
-        # Patient Alpha signs up with doctor-issued Unique ID
-        good_su = pat_client.post("/api/auth/signup", json={
-            "unique_id": uid_a,
-            "password": "AlphaPass!1",
-            "confirm_password": "AlphaPass!1",
-        })
-        self.assertEqual(good_su.status_code, 201)
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
         # Verify hashed password stored in SQLite (never plaintext)
         import sqlite3
@@ -339,16 +308,11 @@ class SmartOpdTestCase(unittest.TestCase):
 
     def test_doctor_add_and_update(self):
         self._login_doctor()
-<<<<<<< HEAD
         payload = {
-=======
-        add_res = self.client.post("/api/doctors", json={
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
             "doctor_name": "Dr. Kulkarni",
             "department_name": "Cardiology",
             "specialization": "Interventional Cardiology",
             "status": "Available",
-<<<<<<< HEAD
         }
         # Only the Head (admin) may create doctors; a doctor cannot.
         self.assertEqual(self.client.post("/api/doctors", json=payload).status_code, 403)
@@ -362,11 +326,6 @@ class SmartOpdTestCase(unittest.TestCase):
         login = newdoc.post("/api/auth/login", json={"login_id": doc_id, "password": temp_pw})
         self.assertEqual(login.status_code, 200)
         self.assertTrue(login.get_json()["must_change_password"])
-=======
-        })
-        self.assertEqual(add_res.status_code, 201)
-        doc_id = add_res.get_json()["doctor_id"]
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
         patch_res = self.client.patch(f"/api/doctors/{doc_id}", json={
             "status": "On Break",
@@ -761,13 +720,7 @@ class SmartOpdTestCase(unittest.TestCase):
         uid_1 = issue.get_json()["unique_id"]
 
         pat_c = smart_opd_app.app.test_client()
-<<<<<<< HEAD
         self.assertEqual(self._activate(pat_c, uid_1, "PatPass!1").status_code, 200)
-=======
-        self.assertEqual(pat_c.post("/api/auth/signup", json={
-            "unique_id": uid_1, "password": "PatPass!1", "confirm_password": "PatPass!1",
-        }).status_code, 201)
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
         # Patient X books slot t1
         book1 = pat_c.post("/api/appointments", json={
@@ -846,13 +799,7 @@ class SmartOpdTestCase(unittest.TestCase):
 
             # Patient A signs up and views/downloads ONLY own record; blocked (403) from Patient B
             pat_c = smart_opd_app.app.test_client()
-<<<<<<< HEAD
             self.assertEqual(self._activate(pat_c, uid_a, "EmrPass!1").status_code, 200)
-=======
-            self.assertEqual(pat_c.post("/api/auth/signup", json={
-                "unique_id": uid_a, "password": "EmrPass!1", "confirm_password": "EmrPass!1",
-            }).status_code, 201)
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
             own = pat_c.get(f"/api/medical-records/{uid_a}")
             self.assertEqual(own.status_code, 200)
@@ -1072,13 +1019,7 @@ class SmartOpdTestCase(unittest.TestCase):
 
             # 3. Patient signs up and checks unreleased status -> download MUST be 403
             pat_c = smart_opd_app.app.test_client()
-<<<<<<< HEAD
             self.assertEqual(self._activate(pat_c, uid, "LabPass!1").status_code, 200)
-=======
-            self.assertEqual(pat_c.post("/api/auth/signup", json={
-                "unique_id": uid, "password": "LabPass!1", "confirm_password": "LabPass!1", "consent_given": True,
-            }).status_code, 201)
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
             # Lab Tech collects sample, processes, and uploads PDF report
             self.assertEqual(lab_c.post(f"/api/laboratory/requests/{req_id}/status", json={"status": "Sample Collected"}).status_code, 200)
@@ -1300,7 +1241,6 @@ class SmartOpdTestCase(unittest.TestCase):
             self.assertEqual(resp.status_code, 404)
 
 
-<<<<<<< HEAD
     # ------------------------------------------------------------------
     # Head console, MITS-style login, temporary-password first sign-in
     # ------------------------------------------------------------------
@@ -1672,7 +1612,5 @@ class SmartOpdTestCase(unittest.TestCase):
             matlab_live.KEY_FILE = orig
 
 
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 if __name__ == "__main__":
     unittest.main(verbosity=2)

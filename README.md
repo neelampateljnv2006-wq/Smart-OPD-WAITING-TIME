@@ -3,11 +3,7 @@
 ## Technology Stack
 - **Frontend**: HTML5, CSS3, Vanilla JavaScript (7 multipage modules)
 - **Backend**: Python Flask REST API
-<<<<<<< HEAD
 - **Database**: SQLite (`db/smart_opd.db`, created automatically on first run)
-=======
-- **Database**: SQLite (`db/smart_opd.db`)
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 - **Data Analysis, ML & Visualization**: MATLAB (`matlab/*.m`)
 
 ## Project Structure
@@ -39,7 +35,6 @@ run_all_pipeline
 ```
 This trains Linear Regression, Regression Tree, Random Forest (`TreeBagger`), and Ensemble Regression (`LSBoost`) on an 80/20 chronological split, saves `matlab/outputs/smart_opd_model.mat` & `model_metrics.json`, and generates all 8 PNG charts into `static/charts/`.
 
-<<<<<<< HEAD
 ### 2. Start the Web Application (on your laptop)
 
 **Windows:** double-click `start.bat`  **macOS / Linux:** run `./start.sh`
@@ -127,11 +122,3 @@ python manage.py backup            # copy of the database into ./backups
 python -m pytest tests             # run the tests (pip install -r requirements-dev.txt)
 ```
 Settings are optional; see `.env.example` (for example `SMART_OPD_CAPTCHA=0` turns the captcha off).
-=======
-### 2. Start the Flask Web Application
-```powershell
-python db\init_db.py
-python app.py
-```
-Then open `http://127.0.0.1:5000` in your browser.
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb

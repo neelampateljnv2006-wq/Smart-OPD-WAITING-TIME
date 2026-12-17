@@ -11,3 +11,4 @@ python -m pip install -q -r requirements.txt || (echo Could not install requirem
 python manage.py check >nul 2>nul
 python app.py
 pause
+

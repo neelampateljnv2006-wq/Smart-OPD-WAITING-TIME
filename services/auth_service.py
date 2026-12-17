@@ -140,11 +140,8 @@ def _migrate_user_accounts_table_if_needed(conn: sqlite3.Connection):
 
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(user_accounts)").fetchall()}
     added_policy_cols = False
-<<<<<<< HEAD
     if "email" not in cols:
         conn.execute("ALTER TABLE user_accounts ADD COLUMN email TEXT")
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     if "must_change_password" not in cols:
         conn.execute("ALTER TABLE user_accounts ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
         added_policy_cols = True
@@ -327,17 +324,10 @@ def sync_single_doctor_account(conn: sqlite3.Connection, doctor_id: str, doctor_
             """
             INSERT INTO user_accounts (
                 unique_id, role, display_name, department, doctor_id, password_hash,
-<<<<<<< HEAD
                 is_registered, consent_given, must_change_password, registered_at, password_updated_at
             ) VALUES (?, 'doctor', ?, ?, ?, ?, 1, 1, 1, datetime('now'), CASE WHEN ? THEN datetime('now') END)
             """,
             (doctor_id, doctor_name, department, doctor_id, pw_hash, int(bool(passcode))),
-=======
-                is_registered, consent_given, must_change_password, registered_at
-            ) VALUES (?, 'doctor', ?, ?, ?, ?, 1, 1, 1, datetime('now'))
-            """,
-            (doctor_id, doctor_name, department, doctor_id, pw_hash),
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
         )
 
 
@@ -362,7 +352,6 @@ def normalize_unique_id(raw_uid: str) -> str:
     return re.sub(r"\s+", "", (raw_uid or "").strip()).upper()
 
 
-<<<<<<< HEAD
 TEMP_PASSWORD_DAYS = 7
 
 
@@ -394,69 +383,6 @@ def _rate_key_fail(conn, key: str, now_dt: dt.datetime, max_fail: int) -> None:
         """,
         (key, count, now_str if count == 1 else (row["window_start"] if row else now_str), locked),
     )
-=======
-def signup_patient_with_issued_id(
-    conn: sqlite3.Connection,
-    raw_unique_id: str,
-    password: str,
-    confirm_password: str = None,
-    patient_name: str = None,
-    consent_given: bool = True,
-):
-    """Activate a doctor-issued Unique ID with a strong hashed password and explicit privacy consent."""
-    uid = normalize_unique_id(raw_unique_id)
-    if not uid:
-        return None, ("Please enter your doctor-issued Unique ID.", 400)
-    pw_err = validate_password_strength(password, unique_id=uid)
-    if pw_err:
-        return None, (pw_err, 400)
-    if confirm_password is not None and password != confirm_password:
-        return None, ("Password and Confirm Password do not match.", 400)
-    if consent_given is False:
-        return None, ("Patient consent is required to activate digital outpatient medical records.", 400)
-
-    acct = conn.execute(
-        "SELECT * FROM user_accounts WHERE UPPER(unique_id) = UPPER(?) AND role = 'patient'",
-        (uid,),
-    ).fetchone()
-    if not acct:
-        return None, (
-            f"Unique ID '{uid}' was not found among doctor-issued IDs. Obtain a valid Unique ID from your OPD doctor first.",
-            404,
-        )
-    if int(acct["is_registered"] or 0) == 1:
-        return None, (
-            f"Unique ID '{acct['unique_id']}' is already registered. Please use Sign In instead.",
-            409,
-        )
-
-    final_name = (patient_name or "").strip() or acct["display_name"]
-    pw_hash = generate_password_hash(password)
-
-    conn.execute(
-        """
-        UPDATE user_accounts
-        SET password_hash = ?,
-            display_name = ?,
-            is_registered = 1,
-            consent_given = 1,
-            consent_timestamp = datetime('now'),
-            must_change_password = 0,
-            password_updated_at = datetime('now'),
-            registered_at = datetime('now'),
-            last_login_at = datetime('now')
-        WHERE id = ?
-        """,
-        (pw_hash, final_name, acct["id"]),
-    )
-    conn.execute("UPDATE patients SET patient_name = ? WHERE patient_id = ?", (final_name, acct["unique_id"]))
-    conn.execute("UPDATE opd_queue SET patient_name = ? WHERE patient_id = ?", (final_name, acct["unique_id"]))
-    record_audit_log(conn, acct["unique_id"], "patient", "SIGNUP_WITH_CONSENT", "user_accounts", acct["unique_id"], "Activated account with explicit consent")
-    conn.commit()
-
-    updated = conn.execute("SELECT * FROM user_accounts WHERE id = ?", (acct["id"],)).fetchone()
-    return dict(updated), None
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
 
 def _utcnow() -> dt.datetime:
@@ -545,11 +471,7 @@ def authenticate_account(
 
     if not int(acct["is_registered"] or 0) or not acct["password_hash"]:
         return None, (
-<<<<<<< HEAD
             f"User ID '{acct['unique_id']}' has no password yet. Ask the Head of Hospital or the OPD desk to issue one.",
-=======
-            f"Unique ID '{acct['unique_id']}' has not completed Sign Up yet. Click Sign Up first to set your password.",
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
             403,
         )
 
@@ -572,7 +494,6 @@ def authenticate_account(
             return None, ("Too many failed sign-in attempts. Temporarily rate-limited.", 429)
         return None, ("Invalid credentials. Please verify and try again.", 401)
 
-<<<<<<< HEAD
     # A temporary password is only valid for a limited time and must be replaced at first sign-in.
     if int(acct["must_change_password"] or 0) and acct["password_updated_at"]:
         issued_at = dt.datetime.strptime(acct["password_updated_at"], "%Y-%m-%d %H:%M:%S")
@@ -581,8 +502,6 @@ def authenticate_account(
             conn.commit()
             return None, ("Your temporary password has expired. Ask the Head of Hospital or the OPD desk for a new one.", 403)
 
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     # Clear lockouts on valid auth
     conn.execute(
         "UPDATE user_accounts SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now') WHERE id = ?",
@@ -601,17 +520,12 @@ def change_account_password(
     current_password: str,
     new_password: str,
     confirm_password: str = None,
-<<<<<<< HEAD
     consent_given: bool = False,
 ):
     """Verify current password, enforce complexity policy, update hash, and clear must_change_password flag.
 
     A patient's first password change also records their explicit consent to digital outpatient records.
     """
-=======
-):
-    """Verify current password, enforce complexity policy, update hash, and clear must_change_password flag."""
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     uid = normalize_unique_id(unique_id)
     if not uid or not current_password or not new_password:
         return None, ("Current password and new password are required.", 400)
@@ -627,12 +541,9 @@ def change_account_password(
     acct = conn.execute("SELECT * FROM user_accounts WHERE UPPER(unique_id) = UPPER(?)", (uid,)).fetchone()
     if not acct or not acct["password_hash"]:
         return None, ("Account not found.", 404)
-<<<<<<< HEAD
     needs_consent = acct["role"] == "patient" and not int(acct["consent_given"] or 0)
     if needs_consent and consent_given is not True:
         return None, ("Please tick the consent box to continue.", 400)
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     if not check_password_hash(acct["password_hash"], current_password):
         record_audit_log(conn, acct["unique_id"], acct["role"], "PASSWORD_CHANGE_FAILED", "user_accounts", acct["unique_id"], "Incorrect current password")
         conn.commit()
@@ -642,26 +553,18 @@ def change_account_password(
         """
         UPDATE user_accounts
         SET password_hash = ?, must_change_password = 0, failed_login_attempts = 0,
-<<<<<<< HEAD
             locked_until = NULL, password_updated_at = datetime('now'),
             consent_given = CASE WHEN ? THEN 1 ELSE consent_given END,
             consent_timestamp = CASE WHEN ? THEN datetime('now') ELSE consent_timestamp END
         WHERE id = ?
         """,
         (generate_password_hash(new_password), int(needs_consent), int(needs_consent), acct["id"]),
-=======
-            locked_until = NULL, password_updated_at = datetime('now')
-        WHERE id = ?
-        """,
-        (generate_password_hash(new_password), acct["id"]),
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     )
     record_audit_log(conn, acct["unique_id"], acct["role"], "PASSWORD_CHANGED", "user_accounts", acct["unique_id"], "Password rotated cleanly")
     conn.commit()
     return dict(conn.execute("SELECT * FROM user_accounts WHERE id = ?", (acct["id"],)).fetchone()), None
 
 
-<<<<<<< HEAD
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 OTP_MARK = "otp"
 OTP_MINUTES = 10
@@ -720,28 +623,6 @@ def admin_set_email(conn, target_uid, email, actor_uid, actor_role="admin"):
     conn.execute("UPDATE user_accounts SET email = ? WHERE id = ?", (clean, acct["id"]))
     record_audit_log(conn, actor_uid, actor_role, "ACCOUNT_EMAIL_UPDATED", "user_accounts", acct["unique_id"], "E-mail " + ("set" if clean else "removed"))
     return {"unique_id": acct["unique_id"], "email": clean}, None
-=======
-def request_self_password_reset(conn: sqlite3.Connection, raw_uid: str, client_ip: str = "unknown") -> None:
-    """Record a hashed password reset request cleanly without enumerating accounts."""
-    uid = normalize_unique_id(raw_uid)
-    if not uid:
-        return
-    acct = conn.execute("SELECT unique_id, role, is_registered FROM user_accounts WHERE UPPER(unique_id) = UPPER(?)", (uid,)).fetchone()
-    if not acct or not int(acct["is_registered"] or 0):
-        return
-    expires = (_utcnow() + dt.timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
-    raw_token = secrets.token_urlsafe(24)
-    conn.execute("UPDATE password_reset_tokens SET used_at = datetime('now') WHERE unique_id = ? AND used_at IS NULL", (acct["unique_id"],))
-    conn.execute(
-        """
-        INSERT INTO password_reset_tokens (unique_id, token_hash, expires_at, created_by_uid, request_ip)
-        VALUES (?, ?, ?, 'self-request', ?)
-        """,
-        (acct["unique_id"], _hash_reset_token(raw_token), expires, client_ip),
-    )
-    record_audit_log(conn, acct["unique_id"], acct["role"], "PASSWORD_RESET_REQUESTED", "user_accounts", acct["unique_id"], f"Reset requested from {client_ip}")
-    conn.commit()
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
 
 
 def issue_password_reset_token(conn: sqlite3.Connection, raw_target_uid: str, actor_uid: str, actor_role: str, client_ip: str = "unknown"):
@@ -784,23 +665,16 @@ def confirm_password_reset(conn: sqlite3.Connection, raw_uid: str, raw_token: st
     if pw_err:
         return None, (pw_err, 400)
 
-<<<<<<< HEAD
     now_dt = _utcnow()
     guard_key = f"reset-uid:{uid.upper()}"
     if _rate_key_locked(conn, guard_key, now_dt.strftime("%Y-%m-%d %H:%M:%S")):
         return None, ("Too many wrong codes. Please wait a while or ask the Head of Hospital / OPD desk for help.", 429)
 
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     acct = conn.execute("SELECT * FROM user_accounts WHERE UPPER(unique_id) = UPPER(?)", (uid,)).fetchone()
     if not acct:
         return None, ("Invalid or expired reset token.", 400)
 
-<<<<<<< HEAD
     now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-=======
-    now_str = _utcnow().strftime("%Y-%m-%d %H:%M:%S")
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     tok_hash = _hash_reset_token(raw_token)
     tok = conn.execute(
         """
@@ -811,10 +685,7 @@ def confirm_password_reset(conn: sqlite3.Connection, raw_uid: str, raw_token: st
         (acct["unique_id"], tok_hash, now_str),
     ).fetchone()
     if not tok:
-<<<<<<< HEAD
         _rate_key_fail(conn, guard_key, now_dt, 5)
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
         record_audit_log(conn, acct["unique_id"], acct["role"], "PASSWORD_RESET_FAILED", "user_accounts", acct["unique_id"], "Invalid or expired reset token")
         conn.commit()
         return None, ("Invalid or expired reset token.", 400)
@@ -832,7 +703,6 @@ def confirm_password_reset(conn: sqlite3.Connection, raw_uid: str, raw_token: st
     record_audit_log(conn, acct["unique_id"], acct["role"], "PASSWORD_RESET_COMPLETED", "user_accounts", acct["unique_id"], "Password reset completed cleanly")
     conn.commit()
     return {"unique_id": acct["unique_id"], "role": acct["role"]}, None
-<<<<<<< HEAD
 
 
 # ---------------------------------------------------------------------------
@@ -967,5 +837,3 @@ def issue_patient_login(conn, unique_id, patient_name, department, doctor_id, is
         (unique_id, patient_name, department, doctor_id, issuer_uid, notes, clean_email, generate_password_hash(temp_pw)),
     )
     return temp_pw, None
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb

@@ -202,10 +202,7 @@ user_accounts = Table(
     Column("department", Text),
     Column("doctor_id", Text),
     Column("issued_by_doctor_id", Text),
-<<<<<<< HEAD
     Column("email", Text),
-=======
->>>>>>> a59e8c7e996505db53bc4fb2e3197e07c63a45bb
     Column("notes", Text),
     Column("password_hash", Text),
     Column("is_registered", Integer, nullable=False, server_default=text("0")),
