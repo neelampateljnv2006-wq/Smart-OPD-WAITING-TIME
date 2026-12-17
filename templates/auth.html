@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In &amp; Register — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <section class="auth-shell">
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h1 style="font-size:1.45rem;">Smart OPD Secure Access</h1>
+                        <p style="font-size:0.88rem;color:var(--ink-600);margin-top:0.2rem;">
+                            Private access only: the Head of Hospital issues Doctor &amp; Staff IDs, and the OPD desk issues each Patient a Unique ID with a temporary password.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Sign In (Patients, Doctors & Staff) -->
+                <form id="form-login" style="display:none;" autocomplete="on">
+                    <div class="form-group mb-2">
+                        <label for="li-uid">User ID</label>
+                        <input type="text" id="li-uid" class="form-control" placeholder="Patient Unique ID (e.g. OPD-UID-4001) or Staff / Doctor ID" autocomplete="username" required>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="li-pass">Password</label>
+                        <input type="password" id="li-pass" class="form-control" autocomplete="current-password" required>
+                        <small style="color:var(--red-700);">Password is case-sensitive.</small>
+                    </div>
+                    <div class="form-group mb-2" data-captcha>
+                        <label for="li-captcha">Type the characters you see in the picture below</label>
+                        <div class="captcha-row" style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap;">
+                            <input type="text" id="li-captcha" class="form-control" style="flex:1;min-width:140px;" autocomplete="off" maxlength="8" required>
+                            <img data-captcha-img alt="Captcha" width="170" height="52" style="border-radius:6px;">
+                            <button type="button" class="btn btn-secondary" data-captcha-refresh aria-label="Get a new captcha">&#x21bb;</button>
+                        </div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.6rem;">
+                        <button type="submit" class="btn btn-primary">Sign In</button>
+                        <a href="#" onclick="switchAuthMode('reset');return false;">Forgot Password</a>
+                    </div>
+                    <p style="font-size:0.84rem;color:var(--ink-500);margin-top:0.9rem;text-align:center;">
+                        First time? Sign in with the User ID and temporary password given to you by the hospital, then choose your own password.
+                    </p>
+                </form>
+
+                <!-- Forced / Voluntary Change Password Form -->
+                <form id="form-change-password" style="display:none;">
+                    <div class="alert alert-warning mb-2" style="margin-top:0;">
+                        <strong>Password Rotation Required:</strong> Set a strong personal password (min 8 chars, uppercase, lowercase &amp; number) before accessing Smart OPD modules.
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="cp-current">Current (Temporary) Password</label>
+                        <input type="password" id="cp-current" class="form-control" autocomplete="current-password" required>
+                    </div>
+                    <div class="grid-2 mb-2">
+                        <div class="form-group">
+                            <label for="cp-new">New Strong Password</label>
+                            <input type="password" id="cp-new" class="form-control" minlength="8" autocomplete="new-password" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="cp-confirm">Confirm New Password</label>
+                            <input type="password" id="cp-confirm" class="form-control" minlength="8" autocomplete="new-password" required>
+                        </div>
+                    </div>
+                    <label id="cp-consent-wrap" style="display:none;align-items:flex-start;gap:0.5rem;font-size:0.82rem;color:var(--ink-700);margin-bottom:0.85rem;cursor:pointer;">
+                        <input type="checkbox" id="cp-consent" style="margin-top:0.2rem;accent-color:var(--teal-700);">
+                        <span>I consent to Smart OPD securely collecting and sharing my outpatient visit, prescription, and released lab data with authorized care staff.</span>
+                    </label>
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Update Password &amp; Continue</button>
+                </form>
+
+                <!-- Password Reset (e-mailed one-time code) -->
+                <form id="form-reset" style="display:none;">
+                    <div class="alert alert-info mb-2" style="margin-top:0;">
+                        Enter your User ID and we will e-mail you a 6-digit code. You can also use a one-time code given by the Head of Hospital or the OPD Reception Desk.
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="rs-uid">User ID</label>
+                        <input type="text" id="rs-uid" class="form-control" placeholder="e.g. OPD-UID-4001 or Staff ID" autocomplete="username" required>
+                    </div>
+                    <div class="form-group mb-2" data-captcha>
+                        <label for="rs-captcha">Type the characters you see in the picture below</label>
+                        <div class="captcha-row" style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap;">
+                            <input type="text" id="rs-captcha" class="form-control" style="flex:1;min-width:140px;" autocomplete="off" maxlength="8">
+                            <img data-captcha-img alt="Captcha" width="170" height="52" style="border-radius:6px;">
+                            <button type="button" class="btn btn-secondary" data-captcha-refresh aria-label="Get a new captcha">&#x21bb;</button>
+                        </div>
+                    </div>
+                    <button type="button" id="rs-request-btn" class="btn btn-secondary mb-2">E-mail Me a Code</button>
+                    <div class="form-group mb-2">
+                        <label for="rs-token">6-Digit Verification Code</label>
+                        <input type="text" id="rs-token" class="form-control" inputmode="numeric" placeholder="Code from your e-mail" autocomplete="one-time-code" required>
+                    </div>
+                    <div class="grid-2 mb-2">
+                        <div class="form-group">
+                            <label for="rs-new">New Strong Password</label>
+                            <input type="password" id="rs-new" class="form-control" minlength="8" autocomplete="new-password" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="rs-confirm">Confirm Password</label>
+                            <input type="password" id="rs-confirm" class="form-control" minlength="8" autocomplete="new-password" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Confirm Password Reset</button>
+                    <p style="font-size:0.84rem;color:var(--ink-500);margin-top:0.8rem;text-align:center;">
+                        <a href="#" onclick="switchAuthMode('login');return false;">&larr; Back to Sign In</a>
+                    </p>
+                </form>
+
+                <div id="auth-feedback" class="mt-2" style="font-size:0.9rem;" role="status" aria-live="polite"></div>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/auth.js"></script>
+</body>
+</html>

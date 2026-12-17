@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Doctor Management — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Doctor Availability &amp; Workload Management</h1>
+                <p>Add doctors, assign departments, toggle live availability, and inspect SQLite consultation statistics.</p>
+            </div>
+            <select id="doc-dept-filter" class="form-control">
+                <option value="">All Departments</option>
+            </select>
+        </div>
+
+        {% if session.get('role') == 'admin' %}
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Add New Doctor</h2>
+                <span class="badge badge-teal">Persists to SQLite</span>
+            </div>
+            <form id="add-doctor-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="doc-name">Doctor Name</label>
+                        <input type="text" id="doc-name" class="form-control" placeholder="e.g. Dr. Kulkarni" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="doc-dept">Department</label>
+                        <select id="doc-dept" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="doc-email">E-mail (optional, for password recovery)</label>
+                        <input type="email" id="doc-email" class="form-control" placeholder="doctor@hospital.org">
+                    </div>
+                    <div class="form-group">
+                        <label for="doc-spec">Specialization</label>
+                        <input type="text" id="doc-spec" class="form-control" placeholder="e.g. Senior Consultant">
+                    </div>
+                    <div class="form-group">
+                        <label for="doc-status">Initial Status</label>
+                        <select id="doc-status" class="form-control">
+                            <option value="Available">Available</option>
+                            <option value="Busy">Busy</option>
+                            <option value="On Break">On Break</option>
+                            <option value="Off Duty">Off Duty</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="doc-cap">Daily Capacity</label>
+                        <input type="number" id="doc-cap" class="form-control" min="5" max="100" value="30">
+                    </div>
+                </div>
+                <div class="mt-2 flex-between">
+                    <button type="submit" class="btn btn-primary">Add Doctor</button>
+                    <div id="doc-form-msg" style="font-size:0.9rem;"></div>
+                </div>
+            </form>
+        </section>
+        {% endif %}
+
+        <section class="card">
+            <div class="card-header">
+                <h2>Doctor Roster &amp; Consultation Statistics</h2>
+                <span id="doctor-count-badge" class="badge badge-info">Loading...</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Doctor ID</th>
+                            <th>Doctor Name</th>
+                            <th>Department</th>
+                            <th>Status</th>
+                            <th>Availability</th>
+                            <th>Active Queue</th>
+                            <th>Historical Visits</th>
+                            <th>Avg Patient Wait</th>
+                            <th>Avg Consult</th>
+                            <th>Quick Update</th>
+                        </tr>
+                    </thead>
+                    <tbody id="doctors-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/doctors.js"></script>
+</body>
+</html>

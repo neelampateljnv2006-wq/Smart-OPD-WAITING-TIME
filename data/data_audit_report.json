@@ -1,0 +1,113 @@
+{
+  "source_file": "media_1797029208336_81d1fb53.xlsx",
+  "csv_exported": "C:\\Users\\Neelam\\.gemini\\antigravity\\scratch\\smart_opd\\data\\opd_patient_data.csv",
+  "total_records": 2549,
+  "total_columns": 20,
+  "columns": [
+    "patient_id",
+    "visit_date",
+    "day_of_week",
+    "department",
+    "doctor_name",
+    "registration_type",
+    "payment_type",
+    "checkin_time",
+    "doctor_entry_time",
+    "exit_time",
+    "registration_delay_mins",
+    "doctor_wait_mins",
+    "total_wait_mins",
+    "consultation_duration_mins",
+    "is_peak_hour",
+    "patient_satisfied",
+    "Shift",
+    "Wait_Flag",
+    "Bottleneck_Source",
+    "Wait_Bucket"
+  ],
+  "missing_values": {
+    "patient_id": 0,
+    "visit_date": 0,
+    "day_of_week": 0,
+    "department": 0,
+    "doctor_name": 0,
+    "registration_type": 0,
+    "payment_type": 0,
+    "checkin_time": 0,
+    "doctor_entry_time": 0,
+    "exit_time": 0,
+    "registration_delay_mins": 0,
+    "doctor_wait_mins": 0,
+    "total_wait_mins": 0,
+    "consultation_duration_mins": 0,
+    "is_peak_hour": 0,
+    "patient_satisfied": 0,
+    "Shift": 0,
+    "Wait_Flag": 0,
+    "Bottleneck_Source": 0,
+    "Wait_Bucket": 0
+  },
+  "duplicate_patient_ids": 0,
+  "duplicate_full_rows": 0,
+  "date_range": {
+    "min": "2024-01-01",
+    "max": "2024-06-29"
+  },
+  "waiting_time_formula_verified_count": 2549,
+  "consultation_duration_verified_count": 2549,
+  "departments": {
+    "Orthopedics": 294,
+    "Gynecology": 335,
+    "Dermatology": 325,
+    "General Medicine": 334,
+    "Pediatrics": 313,
+    "Cardiology": 317,
+    "Neurology": 316,
+    "ENT": 315
+  },
+  "doctors": {
+    "Dr. Iyer": 147,
+    "Dr. Verma": 170,
+    "Dr. Joshi": 155,
+    "Dr. Singh": 118,
+    "Dr. Das": 168,
+    "Dr. Sharma": 162,
+    "Dr. Gupta": 145,
+    "Dr. Bose": 178,
+    "Dr. Kapoor": 170,
+    "Dr. Patel": 121,
+    "Dr. Nair": 95,
+    "Dr. Rao": 165,
+    "Dr. Reddy": 147,
+    "Dr. Menon": 138,
+    "Dr. Mehta": 155,
+    "Dr. Pillai": 140,
+    "Dr. Khan": 175
+  },
+  "shifts": {
+    "Evening": 844,
+    "Morning": 1187,
+    "Afternoon": 518
+  },
+  "column_mapping_vs_spec": {
+    "available_directly": [
+      "patient_id -> Patient_ID",
+      "visit_date -> Visit_Date",
+      "department -> Department",
+      "doctor_name -> mapped to Doctor_ID & Doctor_Name",
+      "checkin_time -> Check-in time (also serves as Arrival_Time)",
+      "doctor_entry_time -> Consultation start time",
+      "exit_time -> Consultation end time",
+      "consultation_duration_mins -> Consultation_Duration / Service duration",
+      "total_wait_mins -> Actual_Waiting_Time (registration_delay_mins + doctor_wait_mins)",
+      "Shift -> maps to Session_Number (Morning=1, Afternoon=2, Evening=3)"
+    ],
+    "missing_in_raw_csv": [
+      "Appointment_Time (not recorded; registration_type is Online/Phone/Walk-in)",
+      "Patients_Ahead (derivable chronologically per visit_date + doctor/department from checkin_time and exit_time)",
+      "Doctor_Status (derivable historically from concurrent consultations at checkin_time; tracked live in SQLite)",
+      "Doctor_Availability (tracked live in SQLite doctors table; not in raw CSV)",
+      "Emergency_Cases (not recorded in raw CSV; tracked operationally in SQLite and prediction inputs)"
+    ]
+  }
+}

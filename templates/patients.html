@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Management — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Patient Registration &amp; Records</h1>
+                <p>Register incoming OPD patients, search by anonymized Patient ID, and inspect visit history.</p>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+                <a href="/api/export-opd?format=csv" class="btn btn-secondary">Export CSV</a>
+                <a href="/api/export-opd?format=xlsx" class="btn btn-secondary">Export Excel (.xlsx)</a>
+                <a href="queue.html" class="btn btn-primary">Go to OPD Queue &rarr;</a>
+            </div>
+        </div>
+
+        <section class="grid-4 mb-3">
+            <div class="kpi-card">
+                <div class="kpi-label">Active OPD Patients</div>
+                <div class="kpi-value" id="live-count-active">—</div>
+                <div class="kpi-sub">Checked-in / Waiting / In Consult</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Discharged Patients</div>
+                <div class="kpi-value" id="live-count-discharged">—</div>
+                <div class="kpi-sub">Completed Visits in Store</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Total OPD Records</div>
+                <div class="kpi-value" id="live-count-total">—</div>
+                <div class="kpi-sub">Shared SQLite Store</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Live Sync Timestamp</div>
+                <div class="kpi-value" style="font-size:1.1rem;" id="live-updated-at">—</div>
+                <div class="kpi-sub">Auto-updates on Add/Discharge</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Register New OPD Patient</h2>
+                <span class="badge badge-teal">Adds to SQLite &amp; Live Queue</span>
+            </div>
+            <form id="patient-register-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="reg-name">Patient Name</label>
+                        <input type="text" id="reg-name" class="form-control" placeholder="e.g. Priya Nair" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-dept">Department</label>
+                        <select id="reg-dept" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-doctor">Assigned Doctor</label>
+                        <select id="reg-doctor" class="form-control" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-treatment">Treatment / Consultation Type</label>
+                        <select id="reg-treatment" class="form-control"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-priority">Clinical Priority</label>
+                        <select id="reg-priority" class="form-control">
+                            <option value="Normal">Normal (Green)</option>
+                            <option value="Moderate">Moderate (Yellow)</option>
+                            <option value="High">High (Orange)</option>
+                            <option value="Critical">Critical (Red)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-type">Registration Type</label>
+                        <select id="reg-type" class="form-control">
+                            <option value="Walk-in">Walk-in</option>
+                            <option value="Online">Online</option>
+                            <option value="Phone">Phone</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-payment">Payment Type</label>
+                        <select id="reg-payment" class="form-control">
+                            <option value="Insurance">Insurance</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Corporate">Corporate</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-appt">Appointment Time</label>
+                        <input type="time" id="reg-appt" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-arrival">Arrival Time</label>
+                        <input type="time" id="reg-arrival" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-emerg">Emergency Case</label>
+                        <select id="reg-emerg" class="form-control">
+                            <option value="0">Routine Appointment</option>
+                            <option value="1">Emergency (Priority Queue)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mt-2 flex-between">
+                    <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+                        <button type="submit" class="btn btn-primary">Register Patient &amp; Queue</button>
+                        <button type="button" id="toggle-patients-treatments-btn" class="btn btn-secondary btn-sm">Browse 8 Departments &amp; Treatments</button>
+                    </div>
+                    <div id="reg-feedback" style="font-size:0.9rem;"></div>
+                </div>
+            </form>
+        </section>
+
+        <section class="card mb-3" id="patients-treatments-panel" style="display:none;">
+            <div class="card-header">
+                <div>
+                    <h2>OPD Departments, Treatments &amp; Services Catalog</h2>
+                    <span style="font-size:0.84rem;color:var(--ink-600);">Click any treatment or OPD service below to auto-fill Department, Doctor &amp; Treatment in the check-in form above.</span>
+                </div>
+                <button type="button" id="close-patients-treatments-btn" class="btn btn-secondary btn-sm">Close</button>
+            </div>
+            <div class="treatments-toolbar" style="margin-top:0;">
+                <div class="treatments-stats-row">
+                    <span class="badge badge-teal"><strong id="pt-count-depts">8</strong>&nbsp;Departments</span>
+                    <span class="badge badge-info"><strong id="pt-count-total">51</strong>&nbsp;Treatments</span>
+                    <span class="badge badge-low"><strong id="pt-count-services">9</strong>&nbsp;Additional Services</span>
+                </div>
+                <div class="treatments-filter-controls">
+                    <input type="text" id="patient-treat-search" class="form-control" placeholder="Search treatment name or ID..." style="min-width:220px;">
+                    <select id="patient-treat-dept" class="form-control" style="min-width:190px;">
+                        <option value="">All 8 Departments</option>
+                        <option value="services">Additional OPD Services Only</option>
+                    </select>
+                </div>
+            </div>
+            <div class="catalog-grid mb-2" id="patient-catalog-grid"></div>
+            <h3 style="font-size:0.98rem;margin:0.85rem 0 0.55rem;">Additional OPD Services</h3>
+            <div class="services-grid" id="patient-services-grid"></div>
+        </section>
+
+        <section class="card mb-3" id="patient-history-panel" style="display:none;">
+            <div class="card-header">
+                <h2>Patient History: <span id="history-pid"></span></h2>
+                <button type="button" class="btn btn-secondary btn-sm" id="close-history-btn">Close</button>
+            </div>
+            <div id="history-content"></div>
+        </section>
+
+        <section class="grid-2 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Live Department Load (Active vs Total)</h2>
+                    <span class="badge badge-teal">Chart.js &middot; /api/live-status</span>
+                </div>
+                <div style="height:240px;position:relative;">
+                    <canvas id="live-dept-chart"></canvas>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h2>Active vs Discharged Split</h2>
+                    <span class="badge badge-info">Shared Persistent Store</span>
+                </div>
+                <div style="height:240px;position:relative;">
+                    <canvas id="live-status-chart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>OPD Patient Records (<span id="patients-total">0</span>)</h2>
+                <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+                    <input type="text" id="search-patient-id" class="form-control" placeholder="Search Patient_ID (e.g. P1000)" style="min-width:210px;">
+                    <select id="filter-dept" class="form-control">
+                        <option value="">All Departments</option>
+                    </select>
+                    <button type="button" id="search-btn" class="btn btn-primary btn-sm">Search</button>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Patient ID</th>
+                            <th>Visit Date</th>
+                            <th>Department &amp; Treatment</th>
+                            <th>Doctor</th>
+                            <th>Arrival / Exit</th>
+                            <th>Ahead</th>
+                            <th>Total Wait</th>
+                            <th>Status</th>
+                            <th>Source</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="patients-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/patients.js"></script>
+</body>
+</html>

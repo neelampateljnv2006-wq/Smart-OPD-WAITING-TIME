@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Head Console — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <div class="page-header">
+            <div>
+                <h1>Head of Hospital Console</h1>
+                <p>Manage staff logins, review system activity and inspect the SQLite database (read-only).</p>
+            </div>
+            <button type="button" id="ad-backup-btn" class="btn btn-secondary">Back Up Database Now</button>
+        </div>
+
+        <div id="ad-feedback" class="mb-2" role="status" aria-live="polite"></div>
+
+        <section class="card mb-3">
+            <div class="card-header"><h2>System Overview</h2><span class="badge badge-teal">Live</span></div>
+            <div id="ad-overview" class="grid-4"></div>
+            <p id="ad-dbfile" style="font-size:0.82rem;color:var(--ink-500);margin-top:0.8rem;"></p>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header"><h2>MATLAB Live Link</h2><span id="ml-badge" class="badge badge-moderate">Checking...</span></div>
+            <p id="ml-detail" style="font-size:0.9rem;color:var(--ink-600);margin-bottom:0.8rem;"></p>
+            <div class="form-group">
+                <label for="ml-key">Worker key (the MATLAB app reads it automatically from <code>instance/matlab_worker_key.txt</code>)</label>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <input type="password" id="ml-key" class="form-control" style="flex:1;min-width:220px;" readonly>
+                    <button type="button" id="ml-show" class="btn btn-secondary">Show</button>
+                    <button type="button" id="ml-new" class="btn btn-secondary">New key</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header"><h2>Create Account</h2><span class="badge badge-info">Temporary password shown once &middot; valid 7 days</span></div>
+            <form id="ad-create-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="ad-role">Role</label>
+                        <select id="ad-role" class="form-control" required>
+                            <option value="doctor">Doctor</option>
+                            <option value="receptionist">Receptionist</option>
+                            <option value="pharmacist">Pharmacist</option>
+                            <option value="lab_tech">Lab Technician</option>
+                            <option value="admin">Administrator (Head level)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="ad-name">Full Name</label>
+                        <input type="text" id="ad-name" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="ad-uid">User ID (optional)</label>
+                        <input type="text" id="ad-uid" class="form-control" placeholder="Auto-generated if empty">
+                    </div>
+                    <div class="form-group">
+                        <label for="ad-email">E-mail (optional, for password recovery)</label>
+                        <input type="email" id="ad-email" class="form-control" placeholder="name@hospital.org">
+                    </div>
+                    <div class="form-group" id="ad-dept-text-wrap">
+                        <label for="ad-dept">Department / Desk (optional)</label>
+                        <input type="text" id="ad-dept" class="form-control" placeholder="e.g. Front Desk">
+                    </div>
+                    <div class="form-group" id="ad-dept-select-wrap" style="display:none;">
+                        <label for="ad-dept-select">Department</label>
+                        <select id="ad-dept-select" class="form-control"></select>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary mt-2">Create Login</button>
+                <span style="font-size:0.84rem;color:var(--ink-500);margin-left:0.6rem;">Patients get their login from the OPD desk (Queue &rarr; Issue Unique ID).</span>
+            </form>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>User Accounts</h2>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <select id="ad-filter-role" class="form-control">
+                        <option value="">All roles</option>
+                        <option value="admin">Admin</option>
+                        <option value="doctor">Doctor</option>
+                        <option value="receptionist">Receptionist</option>
+                        <option value="pharmacist">Pharmacist</option>
+                        <option value="lab_tech">Lab Technician</option>
+                        <option value="patient">Patient</option>
+                    </select>
+                    <input type="search" id="ad-filter-q" class="form-control" placeholder="Search ID or name">
+                </div>
+            </div>
+            <div class="table-wrap" style="max-height:420px;overflow-y:auto;">
+                <table>
+                    <thead><tr><th>User ID</th><th>Role</th><th>Name</th><th>E-mail</th><th>Status</th><th>Last Sign-In</th><th>Actions</th></tr></thead>
+                    <tbody id="ad-users"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header">
+                <h2>Database Browser</h2>
+                <span class="badge badge-moderate">Read-only &middot; password hashes hidden</span>
+            </div>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.8rem;">
+                <select id="ad-table" class="form-control"></select>
+                <input type="search" id="ad-table-q" class="form-control" placeholder="Search in this table">
+                <button type="button" id="ad-prev" class="btn btn-secondary">&larr; Prev</button>
+                <button type="button" id="ad-next" class="btn btn-secondary">Next &rarr;</button>
+                <span id="ad-table-info" style="align-self:center;font-size:0.84rem;color:var(--ink-600);"></span>
+            </div>
+            <div class="table-wrap" style="max-height:480px;overflow:auto;">
+                <table>
+                    <thead id="ad-table-head"></thead>
+                    <tbody id="ad-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header"><h2>Recent Activity (Audit Log)</h2></div>
+            <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+                <table>
+                    <thead><tr><th>Time (UTC)</th><th>Who</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+                    <tbody id="ad-audit"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/admin.js"></script>
+</body>
+</html>

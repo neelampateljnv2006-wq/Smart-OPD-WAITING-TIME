@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My OPD Portal — Smart OPD</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    {% include '_header.html' %}
+
+    <main class="container">
+        <section class="portal-banner">
+            <div>
+                <div style="font-size:0.78rem;text-transform:uppercase;letter-spacing:0.05em;color:#b7d7dc;font-weight:700;">
+                    Private Patient Care Portal &bull; Session Isolated
+                </div>
+                <h1 id="portal-welcome" style="font-size:1.65rem;margin-top:0.2rem;">Welcome</h1>
+                <p id="portal-meta" style="color:#d8f0f0;font-size:0.92rem;margin-top:0.2rem;">Loading your Unique ID profile...</p>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+                <a href="/prediction.html" class="btn btn-light btn-sm">Estimate Wait Time</a>
+                <button type="button" id="portal-refresh-btn" class="btn btn-outline-light btn-sm">Refresh Status</button>
+            </div>
+        </section>
+
+        <!-- My Integrated Care Modules (Patient Self-Service Links) -->
+        <section class="grid-4 mb-3">
+            <a href="/appointments.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">Appointments</div>
+                <div class="kpi-value" id="pt-mod-appts" style="color:var(--teal-700);">—</div>
+                <div class="kpi-sub">Book, reschedule, cancel</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="/medical-records.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">Medical History &amp; Rx</div>
+                <div class="kpi-value" id="pt-mod-emr" style="color:var(--navy-900);">View</div>
+                <div class="kpi-sub">Consultations, allergies, notes</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="/laboratory.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">Released Lab Reports</div>
+                <div class="kpi-value" id="pt-mod-labs" style="color:var(--green-700);">—</div>
+                <div class="kpi-sub">Track tests &amp; download PDFs</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="/billing.html" class="kpi-card" style="text-decoration:none;color:inherit;">
+                <div class="kpi-label">Billing &amp; Receipts</div>
+                <div class="kpi-value" id="pt-mod-bills" style="color:var(--amber-700);">—</div>
+                <div class="kpi-sub">Invoices &amp; printable receipts</div>
+                <span class="kpi-arrow-pill" aria-hidden="true">&rarr;</span>
+            </a>
+        </section>
+
+        <!-- Active Queue Status Card (Strictly Own Unique ID Only) -->
+        <section class="grid-2 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h2>My Active Queue &amp; Consultation Token</h2>
+                    <span id="my-queue-badge" class="badge badge-muted">Checking...</span>
+                </div>
+                <div id="my-queue-body">Loading your live queue status...</div>
+                <div id="my-checkin-wrap" style="display:none;margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border);">
+                    <p style="font-size:0.88rem;color:var(--ink-600);margin-bottom:0.65rem;">
+                        Need a new consultation token today under your Unique ID? Check in here directly.
+                    </p>
+                    <button type="button" id="self-checkin-btn" class="btn btn-primary btn-sm">Check In for Consultation Today</button>
+                    <div id="self-checkin-msg" class="mt-1" style="font-size:0.86rem;"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>Assigned Doctor &amp; Clinic Availability</h2>
+                    <span id="my-doc-badge" class="badge badge-info">—</span>
+                </div>
+                <div id="my-doctor-body">Loading assigned doctor details...</div>
+            </div>
+        </section>
+
+        <!-- Personal Visit History Table (Strictly Own Unique ID Only) -->
+        <section class="card">
+            <div class="card-header">
+                <h2>My Visit History</h2>
+                <span class="badge badge-teal">Private to <span id="history-uid-badge">—</span></span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Visit Date</th>
+                            <th>Shift</th>
+                            <th>Department</th>
+                            <th>Doctor</th>
+                            <th>Check-In</th>
+                            <th>Exit Time</th>
+                            <th>Total Wait</th>
+                            <th>Consult Duration</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="my-visits-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% include '_footer.html' %}
+    <script src="/static/js/patient_portal.js"></script>
+</body>
+</html>
